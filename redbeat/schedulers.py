@@ -497,6 +497,12 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         )
 
 
+class _ScheduleBatch(dict):
+    """Loaded entries and the earliest score still outside this batch."""
+
+    next_unloaded_score = None
+
+
 class RedBeatScheduler(Scheduler):
     # how often should we sync in schedule information
     # from the backend redis database
@@ -579,19 +585,27 @@ class RedBeatScheduler(Scheduler):
         with client.pipeline() as pipe:
             pipe.zrangebyscore(self.app.redbeat_conf.schedule_key, 0, max_due_at)
 
-            # peek into the next tick to accuratly calculate sleep between ticks
+            # The lookahead can run during this tick. The next score bounds sleep
+            # without loading another entry's hash.
             pipe.zrangebyscore(
                 self.app.redbeat_conf.schedule_key,
                 '({}'.format(max_due_at),
-                max_due_at + self.max_interval,
+                '+inf',
                 start=0,
-                num=1,
+                num=2,
+                withscores=True,
             )
-            due_tasks, maybe_due = pipe.execute()
+            due_tasks, future = pipe.execute()
 
-        logger.debug('beat: Loading %d tasks', len(due_tasks) + len(maybe_due))
-        d = {}
-        for key in due_tasks + maybe_due:
+        entries = _ScheduleBatch()
+        if future and future[0][1] <= max_due_at + self.max_interval:
+            key, _ = future.pop(0)
+            due_tasks.append(key)
+        if future:
+            entries.next_unloaded_score = future[0][1]
+
+        logger.debug('beat: Loading %d tasks', len(due_tasks))
+        for key in due_tasks:
             try:
                 entry = self.Entry.from_key(key, app=self.app)
             except KeyError:
@@ -603,9 +617,9 @@ class RedBeatScheduler(Scheduler):
                 client.zrem(self.app.redbeat_conf.schedule_key, key)
                 continue
 
-            d[entry.name] = entry
+            entries[entry.name] = entry
 
-        return d
+        return entries
 
     def maybe_due(self, entry, **kwargs):
         is_due, next_time_to_run = entry.is_due()
@@ -629,14 +643,20 @@ class RedBeatScheduler(Scheduler):
             self.lock.extend(int(self.lock_timeout))
 
         remaining_times = []
+        schedule = None
         try:
-            for entry in self.schedule.values():
+            schedule = self.schedule
+            for entry in schedule.values():
                 next_time_to_run = self.maybe_due(entry, **self._maybe_due_kwargs)
                 if next_time_to_run:
                     remaining_times.append(next_time_to_run)
         except RuntimeError:
             logger.debug('beat: RuntimeError', exc_info=True)
 
+        if isinstance(schedule, _ScheduleBatch) and schedule.next_unloaded_score is not None:
+            now = self.app.now()
+            delay = schedule.next_unloaded_score - to_timestamp(now) - now.microsecond / 1_000_000
+            remaining_times.append(max(0, delay))
         return min(remaining_times + [self.max_interval])
 
     def close(self):
