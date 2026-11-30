@@ -1,4 +1,6 @@
+import os
 import ssl
+import time
 import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta
@@ -209,6 +211,49 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
             send_task.assert_called_with(e.task, e.args, e.kwargs, **self.s._maybe_due_kwargs)
 
         self.assertEqual(sleep, 1.0)
+
+    def test_wakes_for_next_entry_when_lookahead_runs_during_tick(self):
+        start = datetime(2030, 1, 1, tzinfo=pytz.utc)
+        elapsed = 0
+        self.app.now = lambda: start + timedelta(seconds=elapsed)
+
+        for task, period, last_run in [
+            ('first', 120, -120),
+            ('lookahead', 120, -119),
+            ('short', 10, -8),
+        ]:
+            elapsed = last_run
+            self.create_entry(name=task, task=task, run_every=period).save()
+
+        self.s.max_interval = 60
+        sent = []
+
+        def publish(task, *args, **kwargs):
+            nonlocal elapsed
+            sent.append((task, elapsed))
+            if task == 'first':
+                elapsed += 1
+
+        elapsed = 0
+        with patch.object(self.s, 'send_task', side_effect=publish):
+            for _ in range(10):
+                delay = self.s.tick()
+                if any(task == 'short' for task, _ in sent):
+                    break
+                elapsed += max(0, delay)
+
+        self.assertEqual(sent, [('first', 0), ('lookahead', 1), ('short', 2)])
+
+    @unittest.skipUnless(hasattr(time, 'tzset'), 'requires time.tzset')
+    def test_unloaded_deadline_with_naive_utc_clock(self):
+        self.addCleanup(time.tzset)
+        with patch.dict(os.environ, TZ='EST5'):
+            time.tzset()
+            self.app.now = lambda: datetime(2030, 1, 1, microsecond=250000)
+            for name in ('first', 'second'):
+                self.create_entry(name=name, run_every=2).save()
+
+            self.assertEqual(self.s.tick(), 1.75)
 
     def test_old_static_entries_are_removed(self):
         redis = self.app.redbeat_redis
