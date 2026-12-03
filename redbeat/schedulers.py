@@ -7,7 +7,7 @@
 import json
 import ssl
 import warnings
-from datetime import MINYEAR, datetime
+from datetime import MINYEAR, datetime, timedelta
 from typing import Any
 
 import redis.exceptions
@@ -24,6 +24,7 @@ from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_expo
 
 from .checks import DEFAULT_KEY_EXPIRY_CHECK, KEY_EXPIRY_CHECK_MODES, check_key_expiry
 from .decoder import RedBeatJSONDecoder, RedBeatJSONEncoder, to_timestamp
+from .schedules import rrule
 
 logger = get_logger('celery.beat')
 
@@ -342,6 +343,12 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             options=options,
             **clsargs,
         )
+        # celery defaults last_run_at to now, which is also when an rrule
+        # without a dtstart starts, so rrule.after() would pass over the
+        # first occurrence. An rrule entry that has not run yet has no
+        # last_run_at.
+        if isinstance(self.schedule, rrule) and not clsargs.get('last_run_at'):
+            self.last_run_at = None
         self.enabled = enabled
         ensure_conf(self.app)
 
@@ -399,9 +406,13 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
     @property
     def due_at(self):
-        # never run => due now
         if self.last_run_at is None:
-            return self._default_now()
+            due, next_time_to_run = self.is_due()
+            if due:
+                return self._default_now()
+            if next_time_to_run is None:
+                return None
+            return self._default_now() + timedelta(seconds=next_time_to_run)
 
         delta = self.schedule.remaining_estimate(self.last_run_at)
         # if no delta, means no more events after the last_run_at.
