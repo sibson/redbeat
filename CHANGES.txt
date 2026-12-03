@@ -1,5 +1,8 @@
 2.4.3 (unreleased)
 ---------------------
+  - bugfix, an rrule entry that has not run yet is due at its first occurrence;
+    previously the occurrence at dtstart was skipped and the first run came one
+    interval late, fixes #74
   - bugfix, the beat_init receiver logs a warning naming -S redbeat.RedBeatScheduler
     and returns when beat runs another scheduler, instead of raising
     AttributeError on lock_key, fixes #342
