@@ -1,0 +1,2 @@
+bugfix, wake for the next scheduled entry when the lookahead entry runs
+during the same tick, fixes #351
