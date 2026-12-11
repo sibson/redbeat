@@ -69,8 +69,7 @@ is an existing entry::
     entry.save()
 
 ``schedule`` accepts anything the entry's constructor does: a number of seconds, a
-``timedelta``, or a schedule object such as ``crontab``. The entry binds it to its
-own app, so there is no need to pass ``app`` to the schedule::
+``timedelta``, or a schedule object such as ``crontab``::
 
     from celery.schedules import crontab
 
