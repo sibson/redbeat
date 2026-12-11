@@ -23,7 +23,7 @@ jobs:
       max-parallel: 4
       matrix:
         os: [ubuntu-latest] #, windows-latest] tests fail on windows
-        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13']
+        python-version: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
     env:
       UV_PYTHON: ${{ matrix.python-version }}
 
