@@ -1,3 +1,3 @@
-feature, `RedBeatSchedulerEntry.from_name(app, name)` loads a saved entry by
+feature, `RedBeatSchedulerEntry.from_name(name, app=None)` loads a saved entry by
 its task name, and the task guide explains how to change a saved entry's
 schedule and what `reschedule()` resets, fixes #232

@@ -13,6 +13,7 @@ from typing import Any
 import redis.exceptions
 from celery.app import app_or_default
 from celery.beat import DEFAULT_MAX_INTERVAL, ScheduleEntry, Scheduler
+from celery.schedules import maybe_schedule
 from celery.signals import beat_init
 from celery.utils.log import get_logger
 from celery.utils.time import humanize_seconds
@@ -348,6 +349,14 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         )
         self.enabled = enabled
         ensure_conf(self.app)
+
+    @property
+    def schedule(self):
+        return self.__dict__['schedule']
+
+    @schedule.setter
+    def schedule(self, value):
+        self.__dict__['schedule'] = maybe_schedule(value, app=self.app)
 
     @staticmethod
     def load_definition(key, app=None, definition=None):

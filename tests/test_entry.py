@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
+from celery.schedules import crontab, schedule
 from celery.utils.time import maybe_make_aware
 
 from redbeat import RedBeatSchedulerEntry
@@ -54,6 +55,30 @@ class test_RedBeatEntry(RedBeatCase):
     def test_from_name_nonexistent(self):
         with self.assertRaises(KeyError):
             RedBeatSchedulerEntry.from_name('doesntexist', app=self.app)
+
+    def test_assigned_timedelta_is_saved(self):
+        e = self.create_entry().save()
+        e.schedule = timedelta(seconds=30)
+        e.save()
+
+        loaded = RedBeatSchedulerEntry.from_name(e.name, app=self.app)
+        self.assertIsInstance(loaded.schedule, schedule)
+        self.assertEqual(loaded.schedule.run_every, timedelta(seconds=30))
+
+    def test_assigned_seconds_become_an_interval(self):
+        e = self.create_entry()
+        e.schedule = 30
+
+        self.assertIsInstance(e.schedule, schedule)
+        self.assertEqual(e.schedule.run_every, timedelta(seconds=30))
+
+    def test_assigned_crontab_is_saved(self):
+        e = self.create_entry().save()
+        e.schedule = crontab(minute='*/2')
+        e.save()
+
+        loaded = RedBeatSchedulerEntry.from_name(e.name, app=self.app)
+        self.assertEqual(loaded.schedule, crontab(minute='*/2'))
 
     def test_next(self):
         initial = self.create_entry().save()

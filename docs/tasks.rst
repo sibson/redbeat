@@ -61,19 +61,19 @@ Load an existing entry to change its frequency. Assign the new schedule and call
 ``save()``. Here, ``app`` is Beat's configured Celery application and ``task-name``
 is an existing entry::
 
-    from celery.schedules import schedule
+    from datetime import timedelta
     from redbeat import RedBeatSchedulerEntry
 
     entry = RedBeatSchedulerEntry.from_name('task-name', app=app)
-    entry.schedule = schedule(run_every=30, app=app)
-    entry.args = ['updated', 2]
+    entry.schedule = timedelta(seconds=30)
     entry.save()
 
-For a crontab schedule, replace the schedule in the same way::
+``schedule`` accepts anything the entry's constructor does: a number of seconds, a
+``timedelta``, or a schedule object such as ``crontab``::
 
     from celery.schedules import crontab
 
-    entry.schedule = crontab(minute='*/2', app=app)
+    entry.schedule = crontab(minute='*/2')
     entry.save()
 
 ``save()`` writes the definition and updates the entry's position in the schedule.
