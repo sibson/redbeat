@@ -16,8 +16,9 @@ fail silently rather than loudly:
 single quotes (`skip-string-normalization`), isort `profile = hug`. CI enforces
 it, so run it before pushing.
 
-Every user-visible fix gets a `CHANGES.txt` entry under the `(unreleased)`
-heading, in the form `- bugfix, <description>, fixes #NNN`.
+Every user-visible fix gets a changelog fragment, `changes.d/NNN.txt`, in the
+form `bugfix, <description>, fixes #NNN` (see `changes.d/README.md`). Don't
+edit `CHANGES.txt` in a PR: `make release` folds the fragments into it.
 
 Tests live in topical files -- `test_entry.py`, `test_scheduler.py`,
 `test_json.py`, `test_schedules.py`, `test_config.py`. A `tests/test_issue_NNN.py`
@@ -45,7 +46,9 @@ tests pass before tagging:
 
     make release
 
-This releases the current version (stripping its `.devN` suffix) and bumps
+This writes the `changes.d/` fragments into `CHANGES.txt` (preview with
+`make changes-preview`), releases the current version (stripping its `.devN`
+suffix) and bumps
 `pyproject.toml` to the next patch `.dev0` for further development. For a
 minor/major release, bump the version first -- this is the one deliberate
 human decision in the process:

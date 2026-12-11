@@ -1,4 +1,4 @@
-.PHONY: release release-check bump-version build docs unittests test setup lint clean veryclean clean-venv version
+.PHONY: release release-check bump-version build docs unittests test setup lint clean veryclean clean-venv version changes-preview
 
 ifeq ($(shell command -v uv 2>/dev/null),)
 $(error uv is required. See https://astral.sh/uv/install.sh)
@@ -28,16 +28,34 @@ docs:
 VERSION := $(shell uv version --bump stable --dry-run --short --no-sync 2>/dev/null)
 NEXT_VERSION := $(shell uv version --bump patch --bump dev=0 --dry-run --short --no-sync 2>/dev/null)
 
+ASSEMBLE_CHANGES = awk ' \
+	FILENAME != "CHANGES.txt" { \
+		if (NF == 0) next; \
+		sub(/^[ \t]+/, ""); \
+		if (FILENAME != cur) { cur = FILENAME; sub(/^- /, ""); buf = buf "  - " $$0 "\n" } \
+		else buf = buf "    " $$0 "\n"; \
+		next \
+	} \
+	{ print } \
+	FNR == 2 { printf "%s", buf } \
+	' $$(ls changes.d/*.txt 2>/dev/null | sort) CHANGES.txt
+
+changes-preview:
+	@$(ASSEMBLE_CHANGES) | awk 'NR > 2 && /^[0-9]+\.[0-9]+\.[0-9]+ \(/ { exit } { print }'
+
 release: release-check
 	@echo "releasing $(VERSION)"
 	uv version --bump stable --no-sync
+	$(ASSEMBLE_CHANGES) > CHANGES.txt.new
+	mv CHANGES.txt.new CHANGES.txt
+	git rm -q --ignore-unmatch 'changes.d/*.txt'
 	sed -i '' -e "1s/.*/$(VERSION) ($(shell date '+%Y-%m-%d'))/" CHANGES.txt
 	git add pyproject.toml CHANGES.txt
 	git commit -m"prepare for release of $(VERSION)"
 	git tag -a v$(VERSION) -m"release version $(VERSION)"
 	git push --tags
 	uv version --bump patch --bump dev=0 --no-sync
-	printf "%s\n%s\n%s\n  -\n" "$(NEXT_VERSION) (unreleased)" "---------------------" "$$(cat CHANGES.txt)" > CHANGES.txt
+	printf "%s\n%s\n%s\n" "$(NEXT_VERSION) (unreleased)" "---------------------" "$$(cat CHANGES.txt)" > CHANGES.txt
 	git add pyproject.toml CHANGES.txt
 	git commit -m"bump CHANGES.txt to $(NEXT_VERSION) for post-release development"
 	git push

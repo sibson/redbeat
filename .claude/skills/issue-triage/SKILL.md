@@ -112,7 +112,7 @@ rough order of speed:
 ```
 git log -S'<symbol>' --oneline -- redbeat/          # when did this change?
 git log -L<start>,<end>:redbeat/schedulers.py       # history of these lines
-grep -n '#<NNN>' CHANGES.txt                        # changelog references
+grep -n '#<NNN>' CHANGES.txt changes.d/*.txt       # changelog references
 ```
 
 plus `search_issues` for a *merged* PR mentioning the number. A fix you can name
