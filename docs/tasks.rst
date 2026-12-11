@@ -98,6 +98,31 @@ Pass ``last_run_at`` explicitly to use a particular timestamp::
 ``reschedule()`` replaces the stored metadata with ``last_run_at``. A stored
 ``total_run_count`` is therefore reset when the entry is loaded again.
 
+Clearing Tasks
+~~~~~~~~~~~~~~
+There is no single call to flush the schedule. To remove every saved entry, walk
+the sorted set as above and call ``delete()`` on each entry::
+
+    from redbeat import RedBeatSchedulerEntry
+    from redbeat.schedulers import ensure_conf, get_redis
+
+    conf = ensure_conf(app)
+    client = get_redis(app)
+
+    for key in client.zrange(conf.schedule_key, 0, -1):
+        RedBeatSchedulerEntry.from_key(key, app=app).delete()
+
+``delete()`` removes both the entry's hash and its member in the sorted set, so
+nothing is left behind for that entry. Two caveats:
+
+- Only RedBeat's schedule is cleared. Tasks Beat has already sent are in the
+  broker queue and will still run; revoking them is Celery's job
+  (``app.control.revoke``).
+- Entries defined in ``beat_schedule`` are static: Beat reinstalls them every
+  time it starts. Deleting one only lasts until the next Beat start; remove it
+  from ``beat_schedule`` to drop it for good. Their names are kept in the set
+  ``<redbeat_key_prefix>:statics``, which the loop above leaves in place.
+
 Interval
 ~~~~~~~~
 An interval task is defined with the JSON like::

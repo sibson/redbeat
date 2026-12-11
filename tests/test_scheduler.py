@@ -99,6 +99,35 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
 
         self.assertEqual(sorted(e.name for e in entries), [due.name, later.name])
 
+    def test_deleting_every_listed_entry_clears_the_schedule(self):
+        for name in ('a', 'b', 'c'):
+            self.create_entry(name=name, s=self.due_later).save()
+
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+        for key in client.zrange(conf.schedule_key, 0, -1):
+            RedBeatSchedulerEntry.from_key(key, app=self.app).delete()
+
+        self.assertEqual(client.zrange(conf.schedule_key, 0, -1), [])
+        self.assertEqual(client.keys(conf.key_prefix + '*'), [])
+
+    def test_cleared_static_entries_are_reinstalled_by_setup_schedule(self):
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+        conf.schedule = {'static': {'task': 'test', 'schedule': mocked_schedule(42)}}
+        self.s.setup_schedule()
+
+        for key in client.zrange(conf.schedule_key, 0, -1):
+            RedBeatSchedulerEntry.from_key(key, app=self.app).delete()
+
+        self.assertEqual(client.zrange(conf.schedule_key, 0, -1), [])
+        self.assertEqual(client.smembers(conf.statics_key), {'static'})
+
+        self.s.setup_schedule()
+
+        static_key = RedBeatSchedulerEntry.generate_key(self.app, 'static')
+        self.assertEqual(client.zrange(conf.schedule_key, 0, -1), [static_key])
+
     def test_missing_hash_for_zset_member_logs_error_and_is_removed(self):
         # simulate Redis evicting the hash while the zset member survives
         due = self.create_entry(name='due', s=due_now).save()
