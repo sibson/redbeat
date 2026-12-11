@@ -43,10 +43,9 @@ keys out of that set and load each one with ``RedBeatSchedulerEntry.from_key()``
 
 A single entry can be loaded by name::
 
-    key = RedBeatSchedulerEntry.generate_key(app, 'task-name')
-    entry = RedBeatSchedulerEntry.from_key(key, app=app)
+    entry = RedBeatSchedulerEntry.from_name('task-name', app=app)
 
-``from_key()`` raises ``KeyError`` if no such task is stored.
+``from_name()`` raises ``KeyError`` if no such task is stored.
 
 .. note::
 
@@ -64,11 +63,8 @@ is an existing entry::
 
     from celery.schedules import schedule
     from redbeat import RedBeatSchedulerEntry
-    from redbeat.schedulers import ensure_conf
 
-    ensure_conf(app)
-    key = RedBeatSchedulerEntry.generate_key(app, 'task-name')
-    entry = RedBeatSchedulerEntry.from_key(key, app=app)
+    entry = RedBeatSchedulerEntry.from_name('task-name', app=app)
     entry.schedule = schedule(run_every=30, app=app)
     entry.args = ['updated', 2]
     entry.save()
