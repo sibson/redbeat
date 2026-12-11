@@ -1,0 +1,2 @@
+doc, explain that redbeat_lock_timeout must exceed beat_max_loop_interval,
+and how the gap between them trades slack against failover time, fixes #92
