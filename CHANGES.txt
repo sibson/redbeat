@@ -1,7 +1,5 @@
 2.4.3 (unreleased)
 ---------------------
-  - doc, explain saving task schedule changes and resetting the last run time,
-    fixes #232.
   - bugfix, `RedBeatSchedulerEntry.generate_key()` initializes the RedBeat
     configuration itself instead of raising AttributeError when nothing else
     in the process has touched RedBeat yet, fixes #345
