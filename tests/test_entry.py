@@ -45,6 +45,13 @@ class test_RedBeatEntry(RedBeatCase):
         self.assertEqual(initial.task, loaded.task)
         self.assertIsNotNone(loaded.last_run_at)
 
+    def test_reschedule_keeps_total_run_count(self):
+        ran = self.create_entry().save().next()
+        ran.reschedule()
+
+        loaded = RedBeatSchedulerEntry.from_key(ran.key, app=self.app)
+        self.assertEqual(loaded.total_run_count, 1)
+
     def test_from_name(self):
         initial = self.create_entry(name='by-name').save()
 
