@@ -94,8 +94,7 @@ Pass ``last_run_at`` explicitly to use a particular timestamp::
 
     entry.reschedule(last_run_at=app.now())
 
-``reschedule()`` replaces the stored metadata with ``last_run_at``. A stored
-``total_run_count`` is therefore reset when the entry is loaded again.
+``total_run_count`` is kept.
 
 Interval
 ~~~~~~~~
