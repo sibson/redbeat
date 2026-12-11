@@ -1,8 +1,5 @@
 2.4.3 (unreleased)
 ---------------------
-  - bugfix, `RedBeatSchedulerEntry.due_at` adds the remaining time to `last_run_at`
-    in UTC instead of in the app timezone, so a daily entry is no longer selected
-    one hour late on the day the clocks go back, fixes #349
   - bugfix, `RedBeatSchedulerEntry.generate_key()` initializes the RedBeat
     configuration itself instead of raising AttributeError when nothing else
     in the process has touched RedBeat yet, fixes #345
