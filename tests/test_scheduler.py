@@ -184,6 +184,13 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         self.assertEqual(sleep, self.s.max_interval)
 
+    def assert_sent(self, send_task, entry):
+        args, kwargs = send_task.call_args
+        self.assertEqual(args, (entry.task, entry.args, entry.kwargs))
+        # celery 5.7 marks tasks sent by beat with a celery_beat_task header
+        kwargs.pop('headers', None)
+        self.assertEqual(kwargs, self.s._maybe_due_kwargs)
+
     def test_due_next_never_run(self):
         self.create_entry(name='next', s=due_next).save()
 
@@ -211,7 +218,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         with patch.object(self.s, 'send_task') as send_task:
             sleep = self.s.tick()
-            send_task.assert_called_with(e.task, e.args, e.kwargs, **self.s._maybe_due_kwargs)
+            self.assert_sent(send_task, e)
             # would be more correct to
             # self.assertFalse(send_task.called)
 
@@ -226,7 +233,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         with patch.object(self.s, 'send_task') as send_task:
             sleep = self.s.tick()
-            send_task.assert_called_with(e.task, e.args, e.kwargs, **self.s._maybe_due_kwargs)
+            self.assert_sent(send_task, e)
             # would be more correct to
             # self.assertFalse(send_task.called)
 
@@ -252,7 +259,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         with patch.object(self.s, 'send_task') as send_task:
             sleep = self.s.tick()
-            send_task.assert_called_with(e.task, e.args, e.kwargs, **self.s._maybe_due_kwargs)
+            self.assert_sent(send_task, e)
 
         self.assertEqual(sleep, 1.0)
 
