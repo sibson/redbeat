@@ -401,6 +401,10 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
         return entry
 
+    @classmethod
+    def from_name(cls, name, app=None):
+        return cls.from_key(cls.generate_key(app, name), app=app)
+
     @property
     def due_at(self):
         # never run => due now

@@ -44,6 +44,17 @@ class test_RedBeatEntry(RedBeatCase):
         self.assertEqual(initial.task, loaded.task)
         self.assertIsNotNone(loaded.last_run_at)
 
+    def test_from_name(self):
+        initial = self.create_entry(name='by-name').save()
+
+        loaded = RedBeatSchedulerEntry.from_name('by-name', app=self.app)
+        self.assertEqual(initial.key, loaded.key)
+        self.assertEqual(initial.task, loaded.task)
+
+    def test_from_name_nonexistent(self):
+        with self.assertRaises(KeyError):
+            RedBeatSchedulerEntry.from_name('doesntexist', app=self.app)
+
     def test_next(self):
         initial = self.create_entry().save()
         now = self.app.now()
