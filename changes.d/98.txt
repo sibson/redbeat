@@ -1,0 +1,2 @@
+doc, document how to clear every stored entry, and that static
+`beat_schedule` entries are reinstalled at the next Beat start, fixes #98
