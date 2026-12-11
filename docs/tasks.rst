@@ -66,7 +66,6 @@ is an existing entry::
 
     entry = RedBeatSchedulerEntry.from_name('task-name', app=app)
     entry.schedule = timedelta(seconds=30)
-    entry.args = ['updated', 2]
     entry.save()
 
 ``schedule`` accepts anything the entry's constructor does: a number of seconds, a
