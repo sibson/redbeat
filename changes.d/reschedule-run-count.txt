@@ -1,0 +1,2 @@
+bugfix, `RedBeatSchedulerEntry.reschedule()` keeps the stored
+`total_run_count` instead of resetting it to zero

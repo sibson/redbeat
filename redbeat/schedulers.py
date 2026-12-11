@@ -486,6 +486,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         self.last_run_at = last_run_at or self._default_now()
         meta = {
             'last_run_at': self.last_run_at,
+            'total_run_count': self.total_run_count,
         }
         with get_redis(self.app).pipeline() as pipe:
             pipe.hset(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
