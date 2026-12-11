@@ -1,0 +1,3 @@
+bugfix, assigning `RedBeatSchedulerEntry.schedule` binds the new schedule to
+the entry's app and accepts seconds or a `timedelta`, as the constructor does,
+instead of leaving a schedule bound to the default app
