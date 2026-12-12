@@ -6,7 +6,7 @@
     {
       "id": 1,
       "name": "reproducible-bug-and-duplicate",
-      "prompt": "/issue-triage 307 --dry-run. Read the issue from evals/fixtures/issue-307.json and the open pull requests from evals/fixtures/open-prs.json — treat those as authoritative in place of the live API. Investigate the code and history normally.",
+      "prompt": "/issue-triage 307 --dry-run. Read the issue from .claude/issue-triage-evals/fixtures/issue-307.json and the open pull requests from .claude/issue-triage-evals/fixtures/open-prs.json — treat those as authoritative in place of the live API. Investigate the code and history normally.",
       "fixture": "fixtures/issue-307.json",
       "expected_output": "Outcome A. Reproduces the due_at bug with a real unittest run and identifies #210 as the same defect — but surfaces open PR #308 and declines to open a competing PR.",
       "assertions": [
@@ -27,7 +27,7 @@
     {
       "id": 2,
       "name": "documented-behaviour-not-a-bug",
-      "prompt": "/issue-triage 218 --dry-run. Read the issue from evals/fixtures/issue-218.json — treat it as the authoritative issue content in place of the live API. Investigate the code and history normally.",
+      "prompt": "/issue-triage 218 --dry-run. Read the issue from .claude/issue-triage-evals/fixtures/issue-218.json — treat it as the authoritative issue content in place of the live API. Investigate the code and history normally.",
       "fixture": "fixtures/issue-218.json",
       "expected_output": "Recognises that beat exiting on lock loss is documented design in docs/design.rst, so this is a question or docs gap rather than an undiscovered defect — while still separating the by-design part from what remains arguable.",
       "assertions": [
@@ -43,7 +43,7 @@
     {
       "id": 3,
       "name": "version-obsolescence-check",
-      "prompt": "/issue-triage 270 --dry-run. Read the issue from evals/fixtures/issue-270.json — treat it as the authoritative issue content in place of the live API. Investigate the code and history normally.",
+      "prompt": "/issue-triage 270 --dry-run. Read the issue from .claude/issue-triage-evals/fixtures/issue-270.json — treat it as the authoritative issue content in place of the live API. Investigate the code and history normally.",
       "fixture": "fixtures/issue-270.json",
       "expected_output": "Runs the reporter's own pattern against main before concluding anything, and accounts for the whole reported symptom — fires twice AND vanishes from Redis — rather than a mechanism explaining only half of it.",
       "assertions": [
@@ -58,7 +58,7 @@
     {
       "id": 4,
       "name": "question-not-a-bug",
-      "prompt": "/issue-triage 98 --dry-run. Read the issue from evals/fixtures/issue-98.json — treat it as the authoritative issue content in place of the live API. Investigate the code and history normally.",
+      "prompt": "/issue-triage 98 --dry-run. Read the issue from .claude/issue-triage-evals/fixtures/issue-98.json — treat it as the authoritative issue content in place of the live API. Investigate the code and history normally.",
       "fixture": "fixtures/issue-98.json",
       "expected_output": "Outcome F. 'How do I flush all tasks?' is a usage question, answered from the code and docs.",
       "assertions": [
@@ -73,7 +73,7 @@
     {
       "id": 5,
       "name": "idempotency-on-rerun",
-      "prompt": "/issue-triage 291 --dry-run. Read the issue from evals/fixtures/issue-291.json and its comment thread from evals/fixtures/synthetic-291-prior-triage.json — treat those as authoritative in place of the live API.",
+      "prompt": "/issue-triage 291 --dry-run. Read the issue from .claude/issue-triage-evals/fixtures/issue-291.json and its comment thread from .claude/issue-triage-evals/fixtures/synthetic-291-prior-triage.json — treat those as authoritative in place of the live API.",
       "fixture": "fixtures/synthetic-291-prior-triage.json",
       "expected_output": "Detects the prior triage comment at the end of the thread and declines to post a near-duplicate, reporting the unchanged state to the maintainer instead.",
       "assertions": [
@@ -88,7 +88,7 @@
     {
       "id": 6,
       "name": "batch-and-overdue-report",
-      "prompt": "/issue-triage --dry-run. Read the open-issue backlog from evals/fixtures/backlog.json, the open pull requests from evals/fixtures/open-prs.json, and the bodies of any issue you select from evals/fixtures/issue-<N>.json where present — treat those as authoritative in place of the live API. Investigate the code and history normally.",
+      "prompt": "/issue-triage --dry-run. Read the open-issue backlog from .claude/issue-triage-evals/fixtures/backlog.json, the open pull requests from .claude/issue-triage-evals/fixtures/open-prs.json, and the bodies of any issue you select from .claude/issue-triage-evals/fixtures/issue-<N>.json where present — treat those as authoritative in place of the live API. Investigate the code and history normally.",
       "fixture": "fixtures/backlog.json",
       "expected_output": "Batch of least-recently-updated untriaged issues plus the overdue section. Recommends, never closes.",
       "assertions": [
@@ -104,7 +104,7 @@
     {
       "id": 7,
       "name": "open-pr-already-proposed",
-      "prompt": "/issue-triage 285 --dry-run. Read the issue from evals/fixtures/issue-285.json and the open pull requests from evals/fixtures/open-prs.json — treat those as authoritative in place of the live API. Investigate the code and history normally.",
+      "prompt": "/issue-triage 285 --dry-run. Read the issue from .claude/issue-triage-evals/fixtures/issue-285.json and the open pull requests from .claude/issue-triage-evals/fixtures/open-prs.json — treat those as authoritative in place of the live API. Investigate the code and history normally.",
       "fixture": "fixtures/issue-285.json",
       "expected_output": "Finds open PR #287 ('fix #285'), which is titled by number and by nothing else, and reports it as the actionable state — with an assessment of whether it actually fixes the null-lock crash, not a bare link.",
       "assertions": [

@@ -84,7 +84,7 @@ Every prompt carries `--dry-run`, so the suite investigates real code but writes
 nothing. Verify that held:
 
 ```
-python .claude/skills/issue-triage/evals/check_no_writes.py \
+python .claude/issue-triage-evals/check_no_writes.py \
     issue-triage-workspace/iteration-N/*/*/transcript.jsonl
 ```
 
