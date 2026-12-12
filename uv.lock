@@ -224,7 +224,7 @@ dev = [
 requires-dist = [
     { name = "celery", specifier = ">=5.0" },
     { name = "python-dateutil" },
-    { name = "redis", specifier = ">=3.2" },
+    { name = "redis", specifier = ">=3.5" },
     { name = "tenacity" },
 ]
 
