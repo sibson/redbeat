@@ -7,7 +7,7 @@
 import json
 import ssl
 import warnings
-from datetime import MINYEAR, datetime
+from datetime import MINYEAR, datetime, timedelta
 from typing import Any
 
 import redis.exceptions
@@ -347,6 +347,9 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             options=options,
             **clsargs,
         )
+        first_run_at_dtstart = getattr(self.schedule, 'first_run_at_dtstart', False)
+        if first_run_at_dtstart and not clsargs.get('last_run_at'):
+            self.last_run_at = None
         self.enabled = enabled
         ensure_conf(self.app)
 
@@ -416,9 +419,13 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
     @property
     def due_at(self):
-        # never run => due now
         if self.last_run_at is None:
-            return self._default_now()
+            due, next_time_to_run = self.is_due()
+            if due:
+                return self._default_now()
+            if next_time_to_run is None:
+                return None
+            return self._default_now() + timedelta(seconds=next_time_to_run)
 
         delta = self.schedule.remaining_estimate(self.last_run_at)
         # if no delta, means no more events after the last_run_at.
