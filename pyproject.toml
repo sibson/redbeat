@@ -30,7 +30,7 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
-    "redis>=3.2",
+    "redis>=3.5",
     "celery>=5.0",
     "python-dateutil",
     "tenacity",
