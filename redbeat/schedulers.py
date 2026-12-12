@@ -24,7 +24,6 @@ from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_expo
 
 from .checks import DEFAULT_KEY_EXPIRY_CHECK, KEY_EXPIRY_CHECK_MODES, check_key_expiry
 from .decoder import RedBeatJSONDecoder, RedBeatJSONEncoder, to_timestamp
-from .schedules import rrule
 
 logger = get_logger('celery.beat')
 
@@ -343,11 +342,8 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             options=options,
             **clsargs,
         )
-        # celery defaults last_run_at to now, which is also when an rrule
-        # without a dtstart starts, so rrule.after() would pass over the
-        # first occurrence. An rrule entry that has not run yet has no
-        # last_run_at.
-        if isinstance(self.schedule, rrule) and not clsargs.get('last_run_at'):
+        first_run_at_dtstart = getattr(self.schedule, 'first_run_at_dtstart', False)
+        if first_run_at_dtstart and not clsargs.get('last_run_at'):
             self.last_run_at = None
         self.enabled = enabled
         ensure_conf(self.app)

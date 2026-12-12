@@ -150,3 +150,21 @@ class test_rrule_entry_first_occurrence(RedBeatCase):
         entry = self.create_entry(s=schedule, last_run_at=CREATED_AT + timedelta(seconds=1))
 
         self.assertIsNone(entry.due_at)
+
+    def test_never_run_rrule_without_occurrences_is_not_scheduled(self):
+        dtstart = CREATED_AT - timedelta(hours=2)
+        schedule = rrule(
+            'HOURLY', dtstart=dtstart, until=dtstart, byminute=30, nowfun=lambda: CREATED_AT
+        )
+
+        entry = self.create_entry(s=schedule)
+
+        self.assertIsNone(entry.last_run_at)
+        self.assertIsNone(entry.due_at)
+        self.assertEqual(entry.score, -1)
+        self.assertFalse(entry.is_due()[0])
+
+    def test_entry_keeps_celery_default_for_other_schedules(self):
+        entry = self.create_entry()
+
+        self.assertIsNotNone(entry.last_run_at)
