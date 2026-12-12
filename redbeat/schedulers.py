@@ -13,6 +13,7 @@ from typing import Any
 import redis.exceptions
 from celery.app import app_or_default
 from celery.beat import DEFAULT_MAX_INTERVAL, ScheduleEntry, Scheduler
+from celery.exceptions import ImproperlyConfigured
 from celery.schedules import maybe_schedule
 from celery.signals import beat_init
 from celery.utils.log import get_logger
@@ -538,6 +539,13 @@ class RedBeatScheduler(Scheduler):
             or self.max_interval * 5
             or self.lock_timeout
         )
+        if self.lock_key and self.lock_timeout <= self.max_interval:
+            raise ImproperlyConfigured(
+                'redbeat_lock_timeout ({}s) must be greater than beat_max_loop_interval ({}s); '
+                'beat would lose its lock whenever it sleeps for a full loop interval'.format(
+                    self.lock_timeout, self.max_interval
+                )
+            )
         self.key_expiry_findings = check_key_expiry(
             get_redis(self.app), app.redbeat_conf.key_expiry_check
         )
@@ -670,8 +678,12 @@ class RedBeatScheduler(Scheduler):
         info = ['       . redis -> {}'.format(maybe_sanitize_url(self.app.redbeat_conf.redis_url))]
         if self.lock_key:
             info.append(
-                '       . lock -> `{}` {} ({}s)'.format(
-                    self.lock_key, humanize_seconds(self.lock_timeout), self.lock_timeout
+                '       . lock -> `{}` {} ({}s), {}s margin over the {}s loop interval'.format(
+                    self.lock_key,
+                    humanize_seconds(self.lock_timeout),
+                    self.lock_timeout,
+                    self.lock_timeout - self.max_interval,
+                    self.max_interval,
                 )
             )
         for finding in self.key_expiry_findings:

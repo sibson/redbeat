@@ -78,15 +78,43 @@ keys, see requirements_ below. One of:
 
 Unless refreshed the lock will expire after this time, in seconds.
 
-Defaults to five times of the default scheduler's loop interval
-(``300`` seconds), so ``1500`` seconds (``25`` minutes).
+Defaults to five times `beat_max_loop_interval`_, so ``1500`` seconds
+(``25`` minutes) with Celery's default loop interval of ``300`` seconds.
 
-See the `beat_max_loop_interval`_ Celery docs about for more information.
+.. warning::
+
+   ``redbeat_lock_timeout`` must be comfortably greater than
+   `beat_max_loop_interval`_.
+
+   Beat extends the lock at the start of every tick, then sleeps for up to
+   ``beat_max_loop_interval`` seconds before the next tick. The time between
+   two extensions is therefore that sleep plus however long the tick itself
+   took, plus any network or process stall. If the lock expires in that gap,
+   the next extension fails and beat exits with ``LockNotOwnedError``.
+   A timeout equal to, or smaller than, the loop interval leaves no room for
+   any of that, so beat refuses to start with ``ImproperlyConfigured`` when the
+   lock is enabled. The startup banner reports the margin between the two.
+
+**Tuning.** The difference between ``redbeat_lock_timeout`` and
+``beat_max_loop_interval`` is your margin: how late a tick can run before the
+active beat loses its lock. The timeout itself bounds your failover window:
+when the active beat dies without releasing the lock, standby instances
+cannot take over until it expires, and they retry acquiring it only once every
+``beat_max_loop_interval`` seconds. A larger timeout tolerates slow ticks and
+stalls; a smaller one fails over sooner. A starting point is::
+
+    redbeat_lock_timeout = beat_max_loop_interval + <takeover delay you can tolerate>
+
+Keep the margin well above your slowest tick. A deployment with only ``15``
+seconds of margin (timeout ``45``, loop interval ``30``) reported beat exiting
+with ``LockNotOwnedError`` roughly every 46 minutes, see `issue #230`_. See
+also High Availability in :doc:`design`.
 
 .. _`broker_url`: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_url
 .. _`broker_use_ssl`: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_use_ssl
 .. _`broker_transport_options`: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_transport_options
 .. _`beat_max_loop_interval`: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-beat_max_loop_interval
+.. _`issue #230`: https://github.com/sibson/redbeat/issues/230
 
 Sentinel support
 ~~~~~~~~~~~~~~~~
