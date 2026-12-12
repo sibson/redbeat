@@ -1,2 +1,6 @@
-doc, explain that redbeat_lock_timeout must exceed beat_max_loop_interval,
-and how the gap between them trades slack against failover time, fixes #92
+breaking, beat refuses to start with `ImproperlyConfigured` when the lock is
+enabled and `redbeat_lock_timeout` is not greater than
+`beat_max_loop_interval`; such a lock expires whenever beat sleeps a full
+loop interval, so beat would otherwise exit later with `LockNotOwnedError`.
+The startup banner now reports the slack between the two, and the docs
+explain how to choose the gap, fixes #92

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytz
 from celery.beat import DEFAULT_MAX_INTERVAL
+from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
@@ -680,6 +681,51 @@ class RedBeatLockTimeoutCustomAll(RedBeatCase):
         scheduler = RedBeatScheduler(app=self.app)
         assert self.config_dict['beat_max_loop_interval'] == scheduler.max_interval
         assert self.config_dict['redbeat_lock_timeout'] == scheduler.lock_timeout
+
+
+class test_RedBeatLockTimeoutShorterThanLoop(RedBeatCase):
+    config_dict = {
+        'beat_max_loop_interval': 30,
+        'redbeat_lock_timeout': 20,
+    }
+
+    def test_refuses_to_start(self):
+        with self.assertRaisesRegex(ImproperlyConfigured, r'\(20s\).*\(30s\)'):
+            RedBeatScheduler(app=self.app)
+
+
+class test_RedBeatLockTimeoutEqualToLoop(RedBeatCase):
+    config_dict = {
+        'beat_max_loop_interval': 30,
+        'redbeat_lock_timeout': 30,
+    }
+
+    def test_refuses_to_start(self):
+        with self.assertRaises(ImproperlyConfigured):
+            RedBeatScheduler(app=self.app)
+
+
+class test_RedBeatLockTimeoutWithoutLock(RedBeatCase):
+    config_dict = {
+        'beat_max_loop_interval': 30,
+        'redbeat_lock_timeout': 20,
+        'redbeat_lock_key': None,
+    }
+
+    def test_starts_when_the_lock_is_disabled(self):
+        scheduler = RedBeatScheduler(app=self.app)
+        self.assertIsNone(scheduler.lock_key)
+
+
+class test_RedBeatLockTimeoutInfo(RedBeatCase):
+    config_dict = {
+        'beat_max_loop_interval': 30,
+        'redbeat_lock_timeout': 45,
+    }
+
+    def test_info_reports_slack(self):
+        scheduler = RedBeatScheduler(app=self.app)
+        self.assertIn('15s slack over the 30s loop interval', scheduler.info)
 
 
 class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):

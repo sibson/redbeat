@@ -91,8 +91,9 @@ Defaults to five times `beat_max_loop_interval`_, so ``1500`` seconds
    two extensions is therefore that sleep plus however long the tick itself
    took, plus any network or process stall. If the lock expires in that gap,
    the next extension fails and beat exits with ``LockNotOwnedError``.
-   Setting the timeout equal to, or smaller than, the loop interval leaves no
-   room for any of that.
+   A timeout equal to, or smaller than, the loop interval leaves no room for
+   any of that, so beat refuses to start with ``ImproperlyConfigured`` when the
+   lock is enabled. The startup banner reports the slack between the two.
 
 **Tuning.** The difference between ``redbeat_lock_timeout`` and
 ``beat_max_loop_interval`` is your slack: how late a tick can run before the
