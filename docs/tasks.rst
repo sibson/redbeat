@@ -96,6 +96,41 @@ Pass ``last_run_at`` explicitly to use a particular timestamp::
 
 ``total_run_count`` is kept.
 
+Queues and routing
+~~~~~~~~~~~~~~~~~~
+RedBeat does not route tasks itself; it uses Celery's ``Scheduler.apply_async``.
+When an entry is due, beat looks up the entry's task name in the tasks
+registered **in the beat process**:
+
+* if the task is registered, beat calls ``task.apply_async()``, so options set
+  on the task decorator, such as ``@shared_task(queue='my_queue')``, are used.
+* if it is not registered, beat calls ``send_task()`` with only the task name,
+  so decorator options are unknown and the message goes to the default queue
+  (``celery``) unless routing is configured elsewhere.
+
+``@shared_task`` only registers a task once its module has been imported, so a
+beat process that never imports your task modules sends every entry to the
+default queue. To send it to ``my_queue``, do one of:
+
+#. Make beat import the task module, e.g. start it with the app that defines
+   the tasks (``celery -A tasks beat -S redbeat.RedBeatScheduler``) or list the
+   module in the ``imports`` or ``include`` settings.
+#. Route by name with `task_routes`_, which works without registering the task::
+
+       app.conf.task_routes = {'tasks.some_task': {'queue': 'my_queue'}}
+
+#. Store the routing on the entry with ``options``, which are passed to
+   ``apply_async``/``send_task``. These are saved per entry and are not
+   updated if the task definition changes::
+
+       entry = RedBeatSchedulerEntry('task-name', 'tasks.some_task', interval,
+                                     options={'queue': 'my_queue'})
+       entry.save()
+
+   In a JSON definition use the same key, ``"options": {"queue": "my_queue"}``.
+
+.. _`task_routes`: https://docs.celeryq.dev/en/stable/userguide/configuration.html#task-routes
+
 Interval
 ~~~~~~~~
 An interval task is defined with the JSON like::
