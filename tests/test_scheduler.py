@@ -11,7 +11,7 @@ from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
-from redis.exceptions import ConnectionError
+from redis.exceptions import ConnectionError, LockNotOwnedError
 
 from redbeat import RedBeatScheduler
 from redbeat.schedulers import (
@@ -743,8 +743,6 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
             acquire_distributed_beat_lock(self.sender)
 
     def test_tick_extends_lock(self):
-        # extend() runs LUA_EXTEND_TO_SCRIPT through EVALSHA, so this covers the
-        # only path where the overwritten lua_extend script actually executes.
         acquire_distributed_beat_lock(self.sender)
         redis = get_redis(app=self.app)
         redis.pexpire(self.s.lock_key, 5000)
@@ -752,6 +750,24 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
         self.s.tick()
 
         self.assertGreater(redis.pttl(self.s.lock_key), 5000)
+
+    def test_tick_resets_lock_ttl_instead_of_adding_to_it(self):
+        acquire_distributed_beat_lock(self.sender)
+        redis = get_redis(app=self.app)
+        timeout_ms = int(self.s.lock_timeout) * 1000
+        redis.pexpire(self.s.lock_key, timeout_ms - 1000)
+
+        self.s.tick()
+
+        self.assertLessEqual(redis.pttl(self.s.lock_key), timeout_ms)
+        self.assertGreater(redis.pttl(self.s.lock_key), timeout_ms - 1000)
+
+    def test_tick_on_a_lost_lock_raises(self):
+        acquire_distributed_beat_lock(self.sender)
+        get_redis(app=self.app).delete(self.s.lock_key)
+
+        with self.assertRaises(LockNotOwnedError):
+            self.s.tick()
 
     def test_close_releases_lock(self):
         acquire_distributed_beat_lock(self.sender)
