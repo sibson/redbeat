@@ -677,7 +677,7 @@ class RedBeatScheduler(Scheduler):
         info = ['       . redis -> {}'.format(maybe_sanitize_url(self.app.redbeat_conf.redis_url))]
         if self.lock_key:
             info.append(
-                '       . lock -> `{}` {} ({}s), {}s slack over the {}s loop interval'.format(
+                '       . lock -> `{}` {} ({}s), {}s margin over the {}s loop interval'.format(
                     self.lock_key,
                     humanize_seconds(self.lock_timeout),
                     self.lock_timeout,

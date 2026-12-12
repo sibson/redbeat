@@ -723,9 +723,9 @@ class test_RedBeatLockTimeoutInfo(RedBeatCase):
         'redbeat_lock_timeout': 45,
     }
 
-    def test_info_reports_slack(self):
+    def test_info_reports_margin(self):
         scheduler = RedBeatScheduler(app=self.app)
-        self.assertIn('15s slack over the 30s loop interval', scheduler.info)
+        self.assertIn('15s margin over the 30s loop interval', scheduler.info)
 
 
 class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
