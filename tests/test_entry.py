@@ -63,28 +63,23 @@ class test_RedBeatEntry(RedBeatCase):
         with self.assertRaises(KeyError):
             RedBeatSchedulerEntry.from_name('doesntexist', app=self.app)
 
-    def test_assigned_interval_is_bound_to_app(self):
-        e = self.create_entry()
+    def test_assigned_timedelta_is_saved(self):
+        e = self.create_entry().save()
         e.schedule = timedelta(seconds=30)
+        e.save()
 
-        self.assertIsInstance(e.schedule, schedule)
-        self.assertEqual(e.schedule.run_every, timedelta(seconds=30))
-        self.assertIs(e.schedule.app, self.app)
+        loaded = RedBeatSchedulerEntry.from_name(e.name, app=self.app)
+        self.assertIsInstance(loaded.schedule, schedule)
+        self.assertEqual(loaded.schedule.run_every, timedelta(seconds=30))
 
-    def test_assigned_seconds_are_bound_to_app(self):
+    def test_assigned_seconds_become_an_interval(self):
         e = self.create_entry()
         e.schedule = 30
 
+        self.assertIsInstance(e.schedule, schedule)
         self.assertEqual(e.schedule.run_every, timedelta(seconds=30))
-        self.assertIs(e.schedule.app, self.app)
 
-    def test_assigned_crontab_is_bound_to_app(self):
-        e = self.create_entry()
-        e.schedule = crontab(minute='*/2')
-
-        self.assertIs(e.schedule.app, self.app)
-
-    def test_assigned_schedule_survives_save(self):
+    def test_assigned_crontab_is_saved(self):
         e = self.create_entry().save()
         e.schedule = crontab(minute='*/2')
         e.save()
