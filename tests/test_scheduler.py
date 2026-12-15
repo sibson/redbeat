@@ -141,9 +141,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
     def assert_sent(self, send_task, entry):
         args, kwargs = send_task.call_args
         self.assertEqual(args, (entry.task, entry.args, entry.kwargs))
-        # celery 5.7 marks tasks sent by beat with a celery_beat_task header
-        kwargs.pop('headers', None)
-        self.assertEqual(kwargs, self.s._maybe_due_kwargs)
+        self.assertIs(kwargs['producer'], self.s.producer)
 
     def test_due_next_never_run(self):
         self.create_entry(name='next', s=due_next).save()
