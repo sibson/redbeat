@@ -42,6 +42,24 @@ class test_RedBeatConfig(AppCase):
         self.conf = RedBeatConfig(self.app)
         self.assertEqual(self.conf.lock_key, 'redbeat::custom')
 
+    def test_key_expiry_check_default(self):
+        self.assertEqual(self.conf.key_expiry_check, 'error')
+
+    def test_key_expiry_check_override(self):
+        self.app.conf.redbeat_key_expiry_check = 'RAISE'
+        self.conf = RedBeatConfig(self.app)
+        self.assertEqual(self.conf.key_expiry_check, 'raise')
+
+    def test_key_expiry_check_unknown_value_falls_back_to_the_default(self):
+        self.app.conf.redbeat_key_expiry_check = 'shout'
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            self.conf = RedBeatConfig(self.app)
+
+        self.assertEqual(self.conf.key_expiry_check, 'error')
+        self.assertTrue(any("'shout'" in str(w.message) for w in caught))
+
     def test_schedule(self):
         schedule = {'foo': 'bar'}
         self.conf.schedule = schedule
@@ -87,3 +105,24 @@ class test_BrokerFallbackDeprecation(AppCase):
     def test_no_options_warning_when_broker_options_empty(self):
         messages = self.deprecation_messages({'redbeat_redis_url': 'redis://'})
         self.assertFalse(any('redbeat_redis_options' in m for m in messages))
+
+    def test_no_warning_for_redbeat_settings_under_a_namespace(self):
+        # Django projects load settings with namespace='CELERY', and app.conf.keys()
+        # then lists them under their prefixed names
+        class Settings:
+            CELERY_BROKER_URL = 'redis://broker/0'
+            CELERY_BROKER_TRANSPORT_OPTIONS = {'visibility_timeout': 3600}
+            CELERY_REDBEAT_REDIS_URL = 'redis://redbeat/1'
+            CELERY_REDBEAT_REDIS_OPTIONS = {'socket_timeout': 1}
+
+        app = TestApp()
+        app.config_from_object(Settings, namespace='CELERY')
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            conf = RedBeatConfig(app)
+
+        messages = [str(w.message) for w in caught if issubclass(w.category, DeprecationWarning)]
+        self.assertEqual(messages, [])
+        self.assertEqual(conf.redis_url, 'redis://redbeat/1')
+        self.assertEqual(conf.redbeat_redis_options, {'socket_timeout': 1})
+        self.assertFalse(conf.is_key_in_conf('redbeat_lock_key'))

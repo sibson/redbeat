@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "sibson-skills": {
+      "source": {
+        "source": "github",
+        "repo": "sibson/agent-skills"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "agent-skills@sibson-skills": true
+  }
+}

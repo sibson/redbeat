@@ -13,6 +13,8 @@ from typing import Any
 import redis.exceptions
 from celery.app import app_or_default
 from celery.beat import DEFAULT_MAX_INTERVAL, ScheduleEntry, Scheduler
+from celery.exceptions import ImproperlyConfigured
+from celery.schedules import maybe_schedule
 from celery.signals import beat_init
 from celery.utils.log import get_logger
 from celery.utils.time import humanize_seconds
@@ -22,6 +24,7 @@ from redis import Redis
 from redis.sentinel import MasterNotFoundError, Sentinel
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_exponential
 
+from .checks import DEFAULT_KEY_EXPIRY_CHECK, KEY_EXPIRY_CHECK_MODES, check_key_expiry
 from .decoder import RedBeatJSONDecoder, RedBeatJSONEncoder, to_timestamp
 
 logger = get_logger('celery.beat')
@@ -268,6 +271,30 @@ class RedBeatConfig:
         if self.lock_key and not self.lock_key.startswith(self.key_prefix):
             self.lock_key = self.key_prefix + self.lock_key
         self.lock_timeout = self.either_or('redbeat_lock_timeout', None)
+        self.key_expiry_check = self._key_expiry_check_mode()
+
+    def _key_expiry_check_mode(self):
+        configured = self.either_or('redbeat_key_expiry_check', DEFAULT_KEY_EXPIRY_CHECK)
+        try:
+            mode = configured.lower()
+        except AttributeError:
+            mode = None
+
+        if mode not in KEY_EXPIRY_CHECK_MODES:
+            message = (
+                'Ignoring unknown redbeat_key_expiry_check %r, using %r; '
+                'valid values are %s'
+                % (
+                    configured,
+                    DEFAULT_KEY_EXPIRY_CHECK,
+                    ', '.join(repr(m) for m in KEY_EXPIRY_CHECK_MODES),
+                )
+            )
+            warnings.warn(message, UserWarning, stacklevel=2)
+            logger.warning('beat: %s', message)
+            mode = DEFAULT_KEY_EXPIRY_CHECK
+
+        return mode
 
     @property
     def schedule(self):
@@ -290,8 +317,12 @@ class RedBeatConfig:
             return self.app.conf.first(name, name.upper()) or default
 
     def is_key_in_conf(self, name):
-        if name.upper() in map(lambda k: k.upper(), self.app.conf.keys()):
-            return True
+        names = {name.upper()}
+        namespace = getattr(self.app, 'namespace', None)
+        if namespace:
+            # config_from_object(namespace=...) keeps the prefixed names in app.conf.keys()
+            names.add(f'{namespace}_{name}'.upper())
+        return any(key.upper() in names for key in self.app.conf.keys())
 
 
 class RedBeatSchedulerEntry(ScheduleEntry):
@@ -319,6 +350,14 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         )
         self.enabled = enabled
         ensure_conf(self.app)
+
+    @property
+    def schedule(self):
+        return self.__dict__['schedule']
+
+    @schedule.setter
+    def schedule(self, value):
+        self.__dict__['schedule'] = maybe_schedule(value, app=self.app)
 
     @staticmethod
     def load_definition(key, app=None, definition=None):
@@ -349,7 +388,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
     @staticmethod
     def generate_key(app: Any, name: str) -> str:
-        return app.redbeat_conf.key_prefix + name
+        return ensure_conf(app).key_prefix + name
 
     @classmethod
     def from_key(cls, key, app=None):
@@ -371,6 +410,10 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         entry.last_run_at = meta['last_run_at']
 
         return entry
+
+    @classmethod
+    def from_name(cls, name, app=None):
+        return cls.from_key(cls.generate_key(app, name), app=app)
 
     @property
     def due_at(self):
@@ -457,6 +500,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         self.last_run_at = last_run_at or self._default_now()
         meta = {
             'last_run_at': self.last_run_at,
+            'total_run_count': self.total_run_count,
         }
         with get_redis(self.app).pipeline() as pipe:
             pipe.hset(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
@@ -482,6 +526,8 @@ class RedBeatScheduler(Scheduler):
     #: The default lock timeout in seconds.
     lock_timeout = DEFAULT_MAX_INTERVAL * 5
 
+    key_expiry_findings = ()
+
     def __init__(self, app, lock_key=None, lock_timeout=None, **kwargs):
         ensure_conf(app)  # set app.redbeat_conf
         super(RedBeatScheduler, self).__init__(app, **kwargs)
@@ -492,6 +538,16 @@ class RedBeatScheduler(Scheduler):
             or app.redbeat_conf.lock_timeout
             or self.max_interval * 5
             or self.lock_timeout
+        )
+        if self.lock_key and self.lock_timeout <= self.max_interval:
+            raise ImproperlyConfigured(
+                'redbeat_lock_timeout ({}s) must be greater than beat_max_loop_interval ({}s); '
+                'beat would lose its lock whenever it sleeps for a full loop interval'.format(
+                    self.lock_timeout, self.max_interval
+                )
+            )
+        self.key_expiry_findings = check_key_expiry(
+            get_redis(self.app), app.redbeat_conf.key_expiry_check
         )
 
     def setup_schedule(self):
@@ -565,7 +621,11 @@ class RedBeatScheduler(Scheduler):
             try:
                 entry = self.Entry.from_key(key, app=self.app)
             except KeyError:
-                logger.warning('beat: Failed to load %s, removing', key)
+                logger.error(
+                    'beat: Failed to load %s, removing; its hash is gone, which usually '
+                    'means Redis evicted or expired it',
+                    key,
+                )
                 client.zrem(self.app.redbeat_conf.schedule_key, key)
                 continue
 
@@ -618,10 +678,16 @@ class RedBeatScheduler(Scheduler):
         info = ['       . redis -> {}'.format(maybe_sanitize_url(self.app.redbeat_conf.redis_url))]
         if self.lock_key:
             info.append(
-                '       . lock -> `{}` {} ({}s)'.format(
-                    self.lock_key, humanize_seconds(self.lock_timeout), self.lock_timeout
+                '       . lock -> `{}` {} ({}s), {}s margin over the {}s loop interval'.format(
+                    self.lock_key,
+                    humanize_seconds(self.lock_timeout),
+                    self.lock_timeout,
+                    self.lock_timeout - self.max_interval,
+                    self.max_interval,
                 )
             )
+        for finding in self.key_expiry_findings:
+            info.append('       . WARNING -> {}'.format(finding))
         return '\n'.join(info)
 
     @cached_property
@@ -639,6 +705,13 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
     scheduler.lock will be None while scheduler.lock_key is set
     """
     scheduler = sender.scheduler
+    if not isinstance(scheduler, RedBeatScheduler):
+        logger.warning(
+            'beat: redbeat is imported but beat runs %s; start beat with '
+            '-S redbeat.RedBeatScheduler to use RedBeat',
+            type(scheduler).__name__,
+        )
+        return
     if not scheduler.lock_key:
         return
 

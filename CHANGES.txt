@@ -1,16 +1,36 @@
 2.4.3 (unreleased)
 ---------------------
-  - bugfix, `RedBeatSchedulerEntry.due_at` added the remaining-time delta to
-    `last_run_at` instead of to the current time, so `due_at` (and the ZSET
-    score derived from it) reported a time earlier than the actual next
-    occurrence by the age of `last_run_at`, causing entries to be re-read
-    from Redis on every tick until they next ran, fixes #210
+  - bugfix, settings loaded under a namespace (config_from_object(..., namespace='CELERY'),
+    as Django projects do) count as explicitly set: no false deprecation warnings for
+    redbeat_redis_url and redbeat_redis_options, and redbeat_redis_options reach the redis
+    client instead of being treated as inherited broker options, fixes #347
+  - bugfix, `RedBeatSchedulerEntry.generate_key()` initializes the RedBeat
+    configuration itself instead of raising AttributeError when nothing else
+    in the process has touched RedBeat yet, fixes #345
+  - bugfix, the beat_init receiver logs a warning naming -S redbeat.RedBeatScheduler
+    and returns when beat runs another scheduler, instead of raising
+    AttributeError on lock_key, fixes #342
+  - feature, check at startup for a Redis maxmemory-policy that can evict
+    RedBeat's keys, and report it in the log and the beat banner; controlled
+    by redbeat_key_expiry_check, #291
+  - bugfix, raise the log level from warning to error when a scheduled
+    entry's hash is missing (e.g. evicted by Redis) and the entry is
+    dropped from the schedule, so operators notice instead of the loss
+    passing silently, fixes #291
   - doc, document that RedBeat supports both Redis and Valkey servers, with
     intent to maintain both absent major upstream behaviour changes, and
     that redis-py is the only supported client library, #301
   - doc, document how to list every stored entry, and note that
     `RedBeatScheduler.schedule` is a due-window query rather than the whole
     schedule, fixes #155
+  - bugfix, expose `redbeat.__version__` (via package metadata) and use it
+    in docs/conf.py, so built docs show a real version instead of a blank
+    one; declare `python.install` in .readthedocs.yaml so Read the Docs
+    installs the package before Sphinx imports it
+  - build, migrate packaging from setuptools/pbr to hatchling with a
+    committed version in pyproject.toml, and dev tooling from pip to uv
+    (matching sibson/vncdotool); the version is now bumped by `make release`
+    / `make bump-version` instead of derived from git tags
 2.4.2 (2026-07-27)
 ---------------------
   - bugfix, restore the pre-2.4.0 handling of options inherited from
