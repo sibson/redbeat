@@ -43,10 +43,9 @@ keys out of that set and load each one with ``RedBeatSchedulerEntry.from_key()``
 
 A single entry can be loaded by name::
 
-    key = RedBeatSchedulerEntry.generate_key(app, 'task-name')
-    entry = RedBeatSchedulerEntry.from_key(key, app=app)
+    entry = RedBeatSchedulerEntry.from_name('task-name', app=app)
 
-``from_key()`` raises ``KeyError`` if no such task is stored.
+``from_name()`` raises ``KeyError`` if no such task is stored.
 
 .. note::
 
@@ -55,6 +54,47 @@ A single entry can be loaded by name::
     plus at most one task due within the next ``max_interval`` so Beat can size its
     sleep. Called outside a running Beat it will usually return ``{}``, even when the
     schedule holds many tasks. Use the sorted set walk above to list everything.
+
+Updating tasks
+~~~~~~~~~~~~~~
+Load an existing entry to change its frequency. Assign the new schedule and call
+``save()``. Here, ``app`` is Beat's configured Celery application and ``task-name``
+is an existing entry::
+
+    from datetime import timedelta
+    from redbeat import RedBeatSchedulerEntry
+
+    entry = RedBeatSchedulerEntry.from_name('task-name', app=app)
+    entry.schedule = timedelta(seconds=30)
+    entry.save()
+
+``schedule`` accepts anything the entry's constructor does: a number of seconds, a
+``timedelta``, or a schedule object such as ``crontab``::
+
+    from celery.schedules import crontab
+
+    entry.schedule = crontab(minute='*/2')
+    entry.save()
+
+``save()`` writes the definition and updates the entry's position in the schedule.
+It preserves existing runtime metadata, including ``last_run_at`` and
+``total_run_count``. Beat can use the updated definition without restarting.
+Call ``save()`` after changing ``schedule``, ``args``, ``kwargs``, ``options`` or
+``enabled``.
+
+Resetting the last run time
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``reschedule()`` sets ``last_run_at`` to the current time and updates the entry's
+position in the schedule. It leaves the saved task definition unchanged, so it
+does not persist a new frequency or arguments::
+
+    entry.reschedule()
+
+Pass ``last_run_at`` explicitly to use a particular timestamp::
+
+    entry.reschedule(last_run_at=app.now())
+
+``total_run_count`` is kept.
 
 Interval
 ~~~~~~~~

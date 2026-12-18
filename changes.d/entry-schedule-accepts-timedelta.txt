@@ -1,0 +1,3 @@
+bugfix, `RedBeatSchedulerEntry.schedule` accepts a number of seconds or a
+`timedelta` when assigned, as the constructor does, instead of failing in
+`save()` with "Object of type timedelta is not JSON serializable"

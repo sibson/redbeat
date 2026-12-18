@@ -1,9 +1,8 @@
 # Conventions
 
-Tests are stdlib `unittest`, not pytest -- the `[tool:pytest]` stub in
-`setup.cfg` is vestigial and pytest is not installed. Run them with `make test`
-(`python -m unittest discover tests`); no live Redis is needed, `fakeredis`
-covers it.
+Tests are stdlib `unittest`, not pytest -- pytest is not installed. Run them
+with `make test` (`uv run python -m unittest discover tests`); no live Redis
+is needed, `fakeredis` covers it.
 
 Two harness conventions in `tests/basecase.py` are easy to get wrong, and both
 fail silently rather than loudly:
@@ -17,8 +16,9 @@ fail silently rather than loudly:
 single quotes (`skip-string-normalization`), isort `profile = hug`. CI enforces
 it, so run it before pushing.
 
-Every user-visible fix gets a `CHANGES.txt` entry under the `(unreleased)`
-heading, in the form `- bugfix, <description>, fixes #NNN`.
+Every user-visible fix gets a changelog fragment, `changes.d/NNN.txt`, in the
+form `bugfix, <description>, fixes #NNN` (see `changes.d/README.md`). Don't
+edit `CHANGES.txt` in a PR: `make release` folds the fragments into it.
 
 Tests live in topical files -- `test_entry.py`, `test_scheduler.py`,
 `test_json.py`, `test_schedules.py`, `test_config.py`. A `tests/test_issue_NNN.py`
@@ -29,18 +29,29 @@ rename it for the behaviour it checks rather than the issue number. Organising
 tests by issue number ages badly -- the number stops mattering the moment the
 bug is fixed.
 
+# Comments
+
+Default to no comments. Add one only when the WHY is non-obvious: a hidden
+constraint, a subtle invariant, a workaround for a specific bug, behaviour
+that would surprise a reader. Don't explain WHAT the code does -- well-named
+identifiers already do that. Don't reference the current task, fix, or
+callers ("used by X", "added for the Y flow", "handles the case from issue
+#123") -- that belongs in the commit message, not the code.
+
 # Release Process
 
-Version is derived from git tags via pbr, not stored in any file. Always
-release from the `main` branch using the make target, which ensures tests
-pass before tagging:
+Version is a committed field in `pyproject.toml`, managed with `uv version`.
+Always release from the `main` branch using the make target, which ensures
+tests pass before tagging:
 
     make release
 
-By default this releases the next patch version. For a minor/major release,
-first tag the target version so pbr picks it up (this is the one deliberate
-human decision in the process -- pbr can only auto-advance the patch number
-on its own):
+This writes the `changes.d/` fragments into `CHANGES.txt` (preview with
+`make changes-preview`), releases the current version (stripping its `.devN`
+suffix) and bumps
+`pyproject.toml` to the next patch `.dev0` for further development. For a
+minor/major release, bump the version first -- this is the one deliberate
+human decision in the process:
 
-    make bump-version VERSION='M.m.p'
+    make bump-version BUMP=minor   # or BUMP=major
     make release
