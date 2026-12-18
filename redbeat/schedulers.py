@@ -7,7 +7,7 @@
 import json
 import ssl
 import warnings
-from datetime import MINYEAR, datetime
+from datetime import MINYEAR, datetime, timezone
 from typing import Any
 
 import redis.exceptions
@@ -430,7 +430,11 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         if delta.total_seconds() < 0:
             return self._default_now()
 
-        return self._default_now() + delta
+        now = self._default_now()
+        if now.tzinfo:
+            now = now.astimezone(timezone.utc)
+
+        return now + delta
 
     @property
     def key(self):
