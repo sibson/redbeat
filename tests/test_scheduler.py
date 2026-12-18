@@ -481,10 +481,6 @@ class SentinelRedBeatCase(AppCase):
 
 
 class SentinelSchemeAliasRedBeatCase(AppCase):
-    """Celery natively supports `sentinel://` and kombu supports `redis+sentinel://`
-    as broker URL schemes for Redis Sentinel; redbeat should accept the same
-    aliases for redbeat_redis_url so the same DSN can be reused (#199)."""
-
     config_dict = {
         'REDBEAT_KEY_PREFIX': 'rb-tests:',
         'redbeat_key_prefix': 'rb-tests:',
@@ -519,11 +515,6 @@ class SentinelSchemeAliasRedBeatCase(AppCase):
         assert 'Sentinel' in str(redis_client.connection_pool)
 
     def test_celery_native_sentinel_config_without_sentinels_option_still_fails(self):
-        """A purely celery-native sentinel config -- multiple `;`-joined
-        sentinel:// hosts in broker_url and `master_name` in
-        broker_transport_options, with no redbeat-shaped `sentinels` list --
-        is still not accepted: the scheme alias only helps once `sentinels`
-        is set explicitly (#199)."""
         self.app.conf.update(
             {
                 'BROKER_URL': 'sentinel://h1:26379;sentinel://h2:26379',

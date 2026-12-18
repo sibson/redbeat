@@ -1,0 +1,4 @@
+bugfix, accept celery's `sentinel://` and `redis+sentinel://` as scheme
+aliases for `redis-sentinel://` in `redbeat_redis_url`. The `sentinels`
+option is still required; sentinel hosts in a `;`-joined URL and
+`master_name` in `broker_transport_options` are not read, fixes #199
