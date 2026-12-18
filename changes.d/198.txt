@@ -1,0 +1,6 @@
+bugfix, beat installs the static schedule only once it holds the distributed
+lock, so an instance that loses the lock race, such as the new one during a
+rolling deploy, no longer overwrites the lock holder's static schedule with
+its own config; a `RedBeatScheduler` built outside celery beat no longer
+installs the static schedule until `beat_init` fires or `setup_schedule()` is
+called, fixes #198

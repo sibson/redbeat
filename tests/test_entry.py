@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
+from celery.schedules import crontab, schedule
 from celery.utils.time import maybe_make_aware
 
 from redbeat import RedBeatSchedulerEntry
@@ -43,6 +44,48 @@ class test_RedBeatEntry(RedBeatCase):
         loaded = RedBeatSchedulerEntry.from_key(initial.key, self.app)
         self.assertEqual(initial.task, loaded.task)
         self.assertIsNotNone(loaded.last_run_at)
+
+    def test_reschedule_keeps_total_run_count(self):
+        ran = self.create_entry().save().next()
+        ran.reschedule()
+
+        loaded = RedBeatSchedulerEntry.from_key(ran.key, app=self.app)
+        self.assertEqual(loaded.total_run_count, 1)
+
+    def test_from_name(self):
+        initial = self.create_entry(name='by-name').save()
+
+        loaded = RedBeatSchedulerEntry.from_name('by-name', app=self.app)
+        self.assertEqual(initial.key, loaded.key)
+        self.assertEqual(initial.task, loaded.task)
+
+    def test_from_name_nonexistent(self):
+        with self.assertRaises(KeyError):
+            RedBeatSchedulerEntry.from_name('doesntexist', app=self.app)
+
+    def test_assigned_timedelta_is_saved(self):
+        e = self.create_entry().save()
+        e.schedule = timedelta(seconds=30)
+        e.save()
+
+        loaded = RedBeatSchedulerEntry.from_name(e.name, app=self.app)
+        self.assertIsInstance(loaded.schedule, schedule)
+        self.assertEqual(loaded.schedule.run_every, timedelta(seconds=30))
+
+    def test_assigned_seconds_become_an_interval(self):
+        e = self.create_entry()
+        e.schedule = 30
+
+        self.assertIsInstance(e.schedule, schedule)
+        self.assertEqual(e.schedule.run_every, timedelta(seconds=30))
+
+    def test_assigned_crontab_is_saved(self):
+        e = self.create_entry().save()
+        e.schedule = crontab(minute='*/2')
+        e.save()
+
+        loaded = RedBeatSchedulerEntry.from_name(e.name, app=self.app)
+        self.assertEqual(loaded.schedule, crontab(minute='*/2'))
 
     def test_next(self):
         initial = self.create_entry().save()
@@ -136,6 +179,11 @@ class test_RedBeatEntry(RedBeatCase):
         key = entry.generate_key(app=self.app, name="mock_task_name")
 
         self.assertEqual(key, "redbeat:mock_task_name")
+
+    def test_generate_key_without_prior_entry(self) -> None:
+        key = RedBeatSchedulerEntry.generate_key(app=self.app, name="mock_task_name")
+
+        self.assertEqual(key, self.app.redbeat_conf.key_prefix + "mock_task_name")
 
     @patch.object(RedBeatSchedulerEntry, "generate_key")
     def test_key(self, mock_generate_key: MagicMock) -> None:
