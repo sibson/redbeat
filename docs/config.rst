@@ -140,6 +140,11 @@ configuration syntax is inspired from `celery-redis-sentinel
 Some notes about the configuration:
 
 * note the use of ``redis-sentinel`` schema within the URL.
+  ``sentinel://`` (celery's native sentinel scheme) and
+  ``redis+sentinel://`` are accepted as aliases, but the ``sentinels``
+  setting above is still required: RedBeat does not read sentinel hosts
+  from a ``;``-joined URL, nor ``master_name`` from
+  ``broker_transport_options``.
 
 * hostname and port are ignored within the actual URL. Sentinel uses
   the ``sentinels`` setting to create a ``Sentinel()`` instead of
