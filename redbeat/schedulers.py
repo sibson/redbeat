@@ -508,7 +508,7 @@ class RedBeatScheduler(Scheduler):
     Entry = RedBeatSchedulerEntry
 
     lock = None
-    lock_lost = False
+    exit_code = None
 
     #: The default lock timeout in seconds.
     lock_timeout = DEFAULT_MAX_INTERVAL * 5
@@ -647,8 +647,8 @@ class RedBeatScheduler(Scheduler):
                     'it as a standby',
                     self.lock_key,
                 )
-                self.lock_lost = True
-                raise SystemExit(1)
+                self.exit_code = 1
+                raise SystemExit(self.exit_code)
 
         remaining_times = []
         try:
@@ -668,9 +668,9 @@ class RedBeatScheduler(Scheduler):
                 self.lock.release()
             self.lock = None
         super().close()
-        if self.lock_lost:
-            self.lock_lost = False
-            raise SystemExit(1)
+        if self.exit_code is not None:
+            exit_code, self.exit_code = self.exit_code, None
+            raise SystemExit(exit_code)
 
     @property
     def info(self):
