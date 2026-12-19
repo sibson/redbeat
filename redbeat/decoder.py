@@ -1,14 +1,10 @@
 import calendar
 import json
+import zoneinfo
 from datetime import datetime, timedelta, timezone
 
 from celery.schedules import crontab, schedule
 from dateutil.rrule import weekday
-
-try:
-    import zoneinfo
-except ImportError:
-    from backports import zoneinfo
 
 from .schedules import rrule
 

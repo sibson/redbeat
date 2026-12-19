@@ -1,0 +1,3 @@
+build, extend the beat lock with redis-py's `replace_ttl=True` instead of
+a custom Lua script; behaviour is unchanged, and the minimum redis-py
+version rises from 3.2 to 3.5, the first release with `replace_ttl`

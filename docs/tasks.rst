@@ -69,8 +69,7 @@ is an existing entry::
     entry.save()
 
 ``schedule`` accepts anything the entry's constructor does: a number of seconds, a
-``timedelta``, or a schedule object such as ``crontab``. The entry binds it to its
-own app, so there is no need to pass ``app`` to the schedule::
+``timedelta``, or a schedule object such as ``crontab``::
 
     from celery.schedules import crontab
 
@@ -95,8 +94,30 @@ Pass ``last_run_at`` explicitly to use a particular timestamp::
 
     entry.reschedule(last_run_at=app.now())
 
-``reschedule()`` replaces the stored metadata with ``last_run_at``. A stored
-``total_run_count`` is therefore reset when the entry is loaded again.
+``total_run_count`` is kept.
+
+Clearing Tasks
+~~~~~~~~~~~~~~
+``clear_schedule()`` removes every entry saved at runtime and returns how many
+it removed::
+
+    from redbeat import clear_schedule
+
+    clear_schedule(app)
+
+It is safe to call while Beat runs. It leaves alone:
+
+- Entries defined in ``beat_schedule``. Beat reinstalls them at every start, so
+  deleting them would not last, and keeping them keeps their run history. To
+  drop one for good, remove it from ``beat_schedule``; Beat deletes it at its
+  next start. To reset them too, delete the entries with ``delete()`` and
+  restart Beat.
+- Beat's lock.
+- Tasks Beat has already sent. They are in the broker queue and will still run;
+  revoking them is Celery's job (``app.control.revoke``).
+
+To delete a single entry, load it and call ``delete()``, which removes both its
+hash and its place in the schedule.
 
 Queues and routing
 ~~~~~~~~~~~~~~~~~~
