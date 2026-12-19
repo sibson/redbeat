@@ -163,6 +163,17 @@ class RedBeatJSONEncoderTestCase(JSONTestCase):
         result = self.dumps(w)
         self.assertEqual(json.loads(result), self.weekday())
 
+    def test_monthly_weekday_ordinals_survive_round_trip(self):
+        rule = rrule(
+            'MONTHLY',
+            dtstart=datetime(2025, 1, 1, tzinfo=timezone.utc),
+            byweekday=(dateutil_rrule.MO(2), dateutil_rrule.FR(-1)),
+            count=4,
+        )
+
+        restored = self.loads(self.dumps(rule))
+        self.assertEqual(list(restored.rrule), list(rule.rrule))
+
     def test_weekday_in_rrule(self):
         r = rrule(
             dateutil_rrule.WEEKLY,
