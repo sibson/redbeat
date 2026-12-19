@@ -23,6 +23,8 @@ class rrule(schedule):
         'SECONDLY': SECONDLY,
     }
 
+    first_run_at_dtstart = True
+
     def __init__(
         self,
         freq,
