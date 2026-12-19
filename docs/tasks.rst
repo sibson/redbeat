@@ -119,6 +119,31 @@ It is safe to call while Beat runs. It leaves alone:
 To delete a single entry, load it and call ``delete()``, which removes both its
 hash and its place in the schedule.
 
+Queues and routing
+~~~~~~~~~~~~~~~~~~
+RedBeat routes tasks the way Celery beat does. Options set on the task
+decorator, such as ``@shared_task(queue='my_queue')``, only apply when the task
+is registered **in the beat process**; otherwise beat sends it by name and it
+goes to the default queue. Celery's docs do not cover this case, so beat sending
+everything to ``celery`` usually means it never imported the task modules.
+
+Any of these routes it, all covered in Celery's documentation:
+
+* make beat import the task modules (`task registration`_). ``celery beat``
+  has no flag for this; list them on the app and start beat with that app::
+
+      app = Celery('proj', include=['proj.tasks'])
+
+      celery -A proj beat -S redbeat.RedBeatScheduler
+
+* route by task name with `task_routes`_;
+* set ``options`` on the entry (`beat entry fields`_), the same key in a JSON
+  definition.
+
+.. _`task registration`: https://docs.celeryq.dev/en/stable/userguide/tasks.html
+.. _`task_routes`: https://docs.celeryq.dev/en/stable/userguide/configuration.html#task-routes
+.. _`beat entry fields`: https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html#available-fields
+
 Interval
 ~~~~~~~~
 An interval task is defined with the JSON like::
