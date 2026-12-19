@@ -544,6 +544,10 @@ class RedBeatScheduler(Scheduler):
 
     def __init__(self, app, lock_key=None, lock_timeout=None, **kwargs):
         ensure_conf(app)  # set app.redbeat_conf
+        # defer setup_schedule() to acquire_distributed_beat_lock, so an instance
+        # that loses the lock race can't clobber the holder's static schedule.
+        # unconditional, not setdefault: get_scheduler() always passes lazy=
+        kwargs['lazy'] = True
         super(RedBeatScheduler, self).__init__(app, **kwargs)
 
         self.lock_key = lock_key or app.redbeat_conf.lock_key
@@ -716,7 +720,8 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
     Attempt to acquire lock on startup
 
     Celery will squash any exceptions raised here. If one is raised
-    scheduler.lock will be None while scheduler.lock_key is set
+    scheduler.lock will be None while scheduler.lock_key is set, and the
+    static schedule installed here will be stale or empty.
     """
     scheduler = sender.scheduler
     if not isinstance(scheduler, RedBeatScheduler):
@@ -727,6 +732,7 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
         )
         return
     if not scheduler.lock_key:
+        scheduler.setup_schedule()  # no lock, no contention
         return
 
     logger.debug('beat: Acquiring lock...')
@@ -743,3 +749,4 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
     lock.acquire()
     logger.info('beat: Acquired lock')
     scheduler.lock = lock
+    scheduler.setup_schedule()  # only the lock holder installs/prunes statics
