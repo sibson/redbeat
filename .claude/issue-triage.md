@@ -40,8 +40,8 @@ Cite it by line when history is shallow: `CHANGES.txt:67`.
 
 ## Step 4: version dividing lines
 
-The tree supports python >= 3.9 and celery >= 5. A traceback from celery 4.3
-on redbeat 0.13 against a function that has since been rewritten is not
+The tree supports python >= 3.11 and celery >= 5. A traceback from a version
+below those floors, or against code that has since been rewritten, is not
 current evidence.
 
 ## Step 5: recurring themes

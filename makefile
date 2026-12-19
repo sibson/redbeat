@@ -50,13 +50,13 @@ release: release-check
 	mv CHANGES.txt.new CHANGES.txt
 	git rm -q --ignore-unmatch 'changes.d/*.txt'
 	sed -i '' -e "1s/.*/$(VERSION) ($(shell date '+%Y-%m-%d'))/" CHANGES.txt
-	git add pyproject.toml CHANGES.txt
+	git add pyproject.toml uv.lock CHANGES.txt
 	git commit -m"prepare for release of $(VERSION)"
 	git tag -a v$(VERSION) -m"release version $(VERSION)"
 	git push --tags
 	uv version --bump patch --bump dev=0 --no-sync
 	printf "%s\n%s\n%s\n" "$(NEXT_VERSION) (unreleased)" "---------------------" "$$(cat CHANGES.txt)" > CHANGES.txt
-	git add pyproject.toml CHANGES.txt
+	git add pyproject.toml uv.lock CHANGES.txt
 	git commit -m"bump CHANGES.txt to $(NEXT_VERSION) for post-release development"
 	git push
 
@@ -74,7 +74,7 @@ release-check:
 bump-version:
 	@test -n "$(BUMP)" || (echo "usage: make bump-version BUMP=minor|major" && exit 1)
 	uv version --bump $(BUMP) --bump dev=0 --no-sync
-	git add pyproject.toml
+	git add pyproject.toml uv.lock
 	git commit -m"target next $(BUMP) release, $$(uv version --short --no-sync)"
 	git push
 
