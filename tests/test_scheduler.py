@@ -6,7 +6,7 @@ from unittest import mock
 from unittest.mock import MagicMock, Mock, patch
 
 import pytz
-from celery.beat import DEFAULT_MAX_INTERVAL
+from celery.beat import DEFAULT_MAX_INTERVAL, Service
 from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
@@ -821,6 +821,48 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
 
         self.assertIsNone(self.s.lock)
         self.assertIsNone(get_redis(app=self.app).get(self.s.lock_key))
+
+    def test_tick_after_losing_the_lock_logs_and_stops(self):
+        acquire_distributed_beat_lock(self.sender)
+        get_redis(app=self.app).set(self.s.lock_key, 'another-beat')
+
+        with self.assertLogs('celery.beat', level='ERROR') as logs:
+            with self.assertRaises(SystemExit):
+                self.s.tick()
+
+        self.assertEqual(1, len(logs.output))
+        self.assertIn(self.s.lock_key, logs.output[0])
+
+    def test_close_after_losing_the_lock_exits_non_zero(self):
+        acquire_distributed_beat_lock(self.sender)
+        redis = get_redis(app=self.app)
+        redis.set(self.s.lock_key, 'another-beat')
+        with self.assertRaises(SystemExit):
+            self.s.tick()
+
+        with self.assertRaises(SystemExit) as exit:
+            self.s.close()
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(redis.get(self.s.lock_key), 'another-beat')
+
+    def test_beat_service_exits_non_zero_without_a_traceback_when_the_lock_is_lost(self):
+        service = Service(app=self.app)
+        service.__dict__['scheduler'] = self.s
+        redis = get_redis(app=self.app)
+
+        def steal_lock(seconds):
+            redis.set(self.s.lock_key, 'another-beat')
+
+        with patch('celery.beat.time.sleep', side_effect=steal_lock):
+            with self.assertLogs('celery.beat', level='ERROR') as logs:
+                with self.assertRaises(SystemExit) as exit:
+                    service.start()
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(1, len(logs.output))
+        self.assertTrue(logs.output[0].startswith('ERROR:'))
+        self.assertIsNone(logs.records[0].exc_info)
 
 
 class OtherScheduler:

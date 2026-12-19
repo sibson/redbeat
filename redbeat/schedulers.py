@@ -508,6 +508,7 @@ class RedBeatScheduler(Scheduler):
     Entry = RedBeatSchedulerEntry
 
     lock = None
+    lock_lost = False
 
     #: The default lock timeout in seconds.
     lock_timeout = DEFAULT_MAX_INTERVAL * 5
@@ -638,7 +639,16 @@ class RedBeatScheduler(Scheduler):
     def tick(self, min=min, **kwargs):
         if self.lock_key:
             logger.debug('beat: Extending lock...')
-            self.lock.extend(int(self.lock_timeout), replace_ttl=True)
+            try:
+                self.lock.extend(int(self.lock_timeout), replace_ttl=True)
+            except redis.exceptions.LockNotOwnedError:
+                logger.error(
+                    'beat: Lost lock %s to another beat; exiting. Restart this beat to run '
+                    'it as a standby',
+                    self.lock_key,
+                )
+                self.lock_lost = True
+                raise SystemExit(1)
 
         remaining_times = []
         try:
@@ -658,6 +668,9 @@ class RedBeatScheduler(Scheduler):
                 self.lock.release()
             self.lock = None
         super().close()
+        if self.lock_lost:
+            self.lock_lost = False
+            raise SystemExit(1)
 
     @property
     def info(self):
