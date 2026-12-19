@@ -218,6 +218,20 @@ def get_redis(app=None):
     return getattr(app, REDBEAT_REDIS_KEY)
 
 
+def clear_schedule(app):
+    conf = ensure_conf(app)
+    client = get_redis(app)
+    statics = {conf.key_prefix + name for name in client.smembers(conf.statics_key)}
+    keys = [key for key in client.zrange(conf.schedule_key, 0, -1) if key not in statics]
+    if keys:
+        with client.pipeline() as pipe:
+            for key in keys:
+                pipe.delete(key)
+            pipe.zrem(conf.schedule_key, *keys)
+            pipe.execute()
+    return len(keys)
+
+
 def _log_skipped_broker_options(skipped_options):
     if skipped_options:
         logger.debug(

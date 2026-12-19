@@ -18,6 +18,7 @@ from redbeat.schedulers import (
     RedBeatSchedulerEntry,
     RetryingConnection,
     acquire_distributed_beat_lock,
+    clear_schedule,
     ensure_conf,
     get_redis,
 )
@@ -99,6 +100,50 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
         entries = [RedBeatSchedulerEntry.from_key(key, app=self.app) for key in keys]
 
         self.assertEqual(sorted(e.name for e in entries), [due.name, later.name])
+
+    def test_clear_schedule_removes_dynamic_entries(self):
+        for name in ('a', 'b', 'c'):
+            self.create_entry(name=name, s=self.due_later).save()
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+
+        removed = clear_schedule(self.app)
+
+        self.assertEqual(removed, 3)
+        self.assertEqual(client.zrange(conf.schedule_key, 0, -1), [])
+        for name in ('a', 'b', 'c'):
+            self.assertFalse(client.exists(RedBeatSchedulerEntry.generate_key(self.app, name)))
+
+    def test_clear_schedule_keeps_static_entries_and_their_history(self):
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+        conf.schedule = {'static': {'task': 'test', 'schedule': mocked_schedule(42)}}
+        self.s.setup_schedule()
+        static_key = RedBeatSchedulerEntry.generate_key(self.app, 'static')
+        ran = RedBeatSchedulerEntry.from_key(static_key, app=self.app).next()
+        self.create_entry(name='dynamic', s=self.due_later).save()
+
+        removed = clear_schedule(self.app)
+
+        self.assertEqual(removed, 1)
+        self.assertEqual(client.zrange(conf.schedule_key, 0, -1), [static_key])
+        self.assertEqual(client.smembers(conf.statics_key), {'static'})
+        kept = RedBeatSchedulerEntry.from_key(static_key, app=self.app)
+        self.assertEqual(kept.last_run_at, ran.last_run_at)
+        self.assertEqual(kept.total_run_count, 1)
+
+    def test_clear_schedule_leaves_the_lock(self):
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+        client.set(conf.lock_key, 'token')
+        self.create_entry(name='dynamic', s=self.due_later).save()
+
+        clear_schedule(self.app)
+
+        self.assertEqual(client.get(conf.lock_key), 'token')
+
+    def test_clear_schedule_on_an_empty_schedule(self):
+        self.assertEqual(clear_schedule(self.app), 0)
 
     def test_missing_hash_for_zset_member_logs_error_and_is_removed(self):
         # simulate Redis evicting the hash while the zset member survives
