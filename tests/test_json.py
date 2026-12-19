@@ -1,4 +1,5 @@
 import json
+import zoneinfo
 from datetime import datetime, timedelta, timezone
 from unittest import TestCase
 
@@ -7,11 +8,6 @@ from dateutil import rrule as dateutil_rrule
 
 from redbeat.decoder import RedBeatJSONDecoder, RedBeatJSONEncoder
 from redbeat.schedules import rrule
-
-try:
-    import zoneinfo
-except ImportError:
-    from backports import zoneinfo
 
 
 class JSONTestCase(TestCase):

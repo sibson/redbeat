@@ -29,31 +29,6 @@ from .decoder import RedBeatJSONDecoder, RedBeatJSONEncoder, to_timestamp
 
 logger = get_logger('celery.beat')
 
-# Copied from:
-# https://github.com/andymccurdy/redis-py/blob/master/redis/lock.py#L33
-# Changes:
-#     The second line from the bottom: The original Lua script intends
-#     to extend time to (lock remaining time + additional time); while
-#     the script here extend time to a expected expiration time.
-# KEYS[1] - lock name
-# ARGS[1] - token
-# ARGS[2] - additional milliseconds
-# return 1 if the locks time was extended, otherwise 0
-LUA_EXTEND_TO_SCRIPT = """
-    local token = redis.call('get', KEYS[1])
-    if not token or token ~= ARGV[1] then
-        return 0
-    end
-    local expiration = redis.call('pttl', KEYS[1])
-    if not expiration then
-        expiration = 0
-    end
-    if expiration < 0 then
-        return 0
-    end
-    redis.call('pexpire', KEYS[1], ARGV[2])
-    return 1
-"""
 
 REDBEAT_REDIS_KEY = "redbeat_redis"
 REDBEAT_SENTINEL_KEY = "redbeat_sentinel"
@@ -162,9 +137,6 @@ def get_redis(app=None):
                 connection_kwargs['ssl'] = True
                 connection_kwargs.update(conf.redis_use_ssl)
 
-            # Pass username via connection_kwargs rather than as a direct named argument
-            # because redis<3.4.0 does not support username in the Sentinel constructor,
-            # and redbeat supports redis>=3.2.
             username = redis_options.get('username')
             if username is not None:
                 connection_kwargs['username'] = username
@@ -216,6 +188,20 @@ def get_redis(app=None):
         _set_redbeat_connect(app, REDBEAT_REDIS_KEY, connection, retry_period)
 
     return getattr(app, REDBEAT_REDIS_KEY)
+
+
+def clear_schedule(app):
+    conf = ensure_conf(app)
+    client = get_redis(app)
+    statics = {conf.key_prefix + name for name in client.smembers(conf.statics_key)}
+    keys = [key for key in client.zrange(conf.schedule_key, 0, -1) if key not in statics]
+    if keys:
+        with client.pipeline() as pipe:
+            for key in keys:
+                pipe.delete(key)
+            pipe.zrem(conf.schedule_key, *keys)
+            pipe.execute()
+    return len(keys)
 
 
 def _log_skipped_broker_options(skipped_options):
@@ -526,6 +512,7 @@ class RedBeatScheduler(Scheduler):
     Entry = RedBeatSchedulerEntry
 
     lock = None
+    exit_code = None
 
     #: The default lock timeout in seconds.
     lock_timeout = DEFAULT_MAX_INTERVAL * 5
@@ -656,7 +643,16 @@ class RedBeatScheduler(Scheduler):
     def tick(self, min=min, **kwargs):
         if self.lock_key:
             logger.debug('beat: Extending lock...')
-            self.lock.extend(int(self.lock_timeout))
+            try:
+                self.lock.extend(int(self.lock_timeout), replace_ttl=True)
+            except redis.exceptions.LockNotOwnedError:
+                logger.error(
+                    'beat: Lost lock %s to another beat; exiting. Restart this beat to run '
+                    'it as a standby',
+                    self.lock_key,
+                )
+                self.exit_code = 1
+                raise SystemExit(self.exit_code)
 
         remaining_times = []
         try:
@@ -676,6 +672,8 @@ class RedBeatScheduler(Scheduler):
                 self.lock.release()
             self.lock = None
         super().close()
+        if self.exit_code is not None:
+            raise SystemExit(self.exit_code)
 
     @property
     def info(self):
@@ -727,9 +725,6 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
         timeout=scheduler.lock_timeout,
         sleep=scheduler.max_interval,
     )
-    # overwrite redis-py's extend script
-    # which will add additional timeout instead of extend to a new timeout
-    lock.lua_extend = redis_client.register_script(LUA_EXTEND_TO_SCRIPT)
     lock.acquire()
     logger.info('beat: Acquired lock')
     scheduler.lock = lock

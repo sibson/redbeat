@@ -52,9 +52,10 @@ You can safely start multiple nodes as backup, when the running node fails or
 experience network problems, after ``redbeat_lock_timeout`` seconds,
 another node will acquire the lock and start running.
 
-When the previous node back online, it will notice that itself no longer holds
-the lock and exit with an Exception(Would be better if you use systemd or supervisord
-to restart it as a backup node).
+When the previous node comes back online, it notices at its next tick that it
+no longer holds the lock, logs an error naming the lock key, and exits with
+status 1. Run beat under systemd, supervisord or similar so it is restarted as
+a backup node.
 
 
 Timezone

@@ -6,7 +6,7 @@ from unittest import mock
 from unittest.mock import MagicMock, Mock, patch
 
 import pytz
-from celery.beat import DEFAULT_MAX_INTERVAL
+from celery.beat import DEFAULT_MAX_INTERVAL, Service
 from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
@@ -18,6 +18,7 @@ from redbeat.schedulers import (
     RedBeatSchedulerEntry,
     RetryingConnection,
     acquire_distributed_beat_lock,
+    clear_schedule,
     ensure_conf,
     get_redis,
 )
@@ -99,6 +100,50 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
         entries = [RedBeatSchedulerEntry.from_key(key, app=self.app) for key in keys]
 
         self.assertEqual(sorted(e.name for e in entries), [due.name, later.name])
+
+    def test_clear_schedule_removes_dynamic_entries(self):
+        for name in ('a', 'b', 'c'):
+            self.create_entry(name=name, s=self.due_later).save()
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+
+        removed = clear_schedule(self.app)
+
+        self.assertEqual(removed, 3)
+        self.assertEqual(client.zrange(conf.schedule_key, 0, -1), [])
+        for name in ('a', 'b', 'c'):
+            self.assertFalse(client.exists(RedBeatSchedulerEntry.generate_key(self.app, name)))
+
+    def test_clear_schedule_keeps_static_entries_and_their_history(self):
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+        conf.schedule = {'static': {'task': 'test', 'schedule': mocked_schedule(42)}}
+        self.s.setup_schedule()
+        static_key = RedBeatSchedulerEntry.generate_key(self.app, 'static')
+        ran = RedBeatSchedulerEntry.from_key(static_key, app=self.app).next()
+        self.create_entry(name='dynamic', s=self.due_later).save()
+
+        removed = clear_schedule(self.app)
+
+        self.assertEqual(removed, 1)
+        self.assertEqual(client.zrange(conf.schedule_key, 0, -1), [static_key])
+        self.assertEqual(client.smembers(conf.statics_key), {'static'})
+        kept = RedBeatSchedulerEntry.from_key(static_key, app=self.app)
+        self.assertEqual(kept.last_run_at, ran.last_run_at)
+        self.assertEqual(kept.total_run_count, 1)
+
+    def test_clear_schedule_leaves_the_lock(self):
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+        client.set(conf.lock_key, 'token')
+        self.create_entry(name='dynamic', s=self.due_later).save()
+
+        clear_schedule(self.app)
+
+        self.assertEqual(client.get(conf.lock_key), 'token')
+
+    def test_clear_schedule_on_an_empty_schedule(self):
+        self.assertEqual(clear_schedule(self.app), 0)
 
     def test_missing_hash_for_zset_member_logs_error_and_is_removed(self):
         # simulate Redis evicting the hash while the zset member survives
@@ -743,8 +788,6 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
             acquire_distributed_beat_lock(self.sender)
 
     def test_tick_extends_lock(self):
-        # extend() runs LUA_EXTEND_TO_SCRIPT through EVALSHA, so this covers the
-        # only path where the overwritten lua_extend script actually executes.
         acquire_distributed_beat_lock(self.sender)
         redis = get_redis(app=self.app)
         redis.pexpire(self.s.lock_key, 5000)
@@ -753,6 +796,27 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
 
         self.assertGreater(redis.pttl(self.s.lock_key), 5000)
 
+    def test_tick_resets_lock_ttl_instead_of_adding_to_it(self):
+        acquire_distributed_beat_lock(self.sender)
+        redis = get_redis(app=self.app)
+        timeout_ms = int(self.s.lock_timeout) * 1000
+        redis.pexpire(self.s.lock_key, timeout_ms - 1000)
+
+        self.s.tick()
+
+        self.assertLessEqual(redis.pttl(self.s.lock_key), timeout_ms)
+        self.assertGreater(redis.pttl(self.s.lock_key), timeout_ms - 1000)
+
+    def test_tick_on_an_expired_lock_exits(self):
+        acquire_distributed_beat_lock(self.sender)
+        get_redis(app=self.app).delete(self.s.lock_key)
+
+        with self.assertLogs('celery.beat', level='ERROR'):
+            with self.assertRaises(SystemExit) as exit:
+                self.s.tick()
+
+        self.assertEqual(exit.exception.code, 1)
+
     def test_close_releases_lock(self):
         acquire_distributed_beat_lock(self.sender)
 
@@ -760,6 +824,48 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
 
         self.assertIsNone(self.s.lock)
         self.assertIsNone(get_redis(app=self.app).get(self.s.lock_key))
+
+    def test_tick_after_losing_the_lock_logs_and_stops(self):
+        acquire_distributed_beat_lock(self.sender)
+        get_redis(app=self.app).set(self.s.lock_key, 'another-beat')
+
+        with self.assertLogs('celery.beat', level='ERROR') as logs:
+            with self.assertRaises(SystemExit):
+                self.s.tick()
+
+        self.assertEqual(1, len(logs.output))
+        self.assertIn(self.s.lock_key, logs.output[0])
+
+    def test_close_after_losing_the_lock_exits_non_zero(self):
+        acquire_distributed_beat_lock(self.sender)
+        redis = get_redis(app=self.app)
+        redis.set(self.s.lock_key, 'another-beat')
+        with self.assertRaises(SystemExit):
+            self.s.tick()
+
+        with self.assertRaises(SystemExit) as exit:
+            self.s.close()
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(redis.get(self.s.lock_key), 'another-beat')
+
+    def test_beat_service_exits_non_zero_without_a_traceback_when_the_lock_is_lost(self):
+        service = Service(app=self.app)
+        service.__dict__['scheduler'] = self.s
+        redis = get_redis(app=self.app)
+
+        def steal_lock(seconds):
+            redis.set(self.s.lock_key, 'another-beat')
+
+        with patch('celery.beat.time.sleep', side_effect=steal_lock):
+            with self.assertLogs('celery.beat', level='ERROR') as logs:
+                with self.assertRaises(SystemExit) as exit:
+                    service.start()
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(1, len(logs.output))
+        self.assertTrue(logs.output[0].startswith('ERROR:'))
+        self.assertIsNone(logs.records[0].exc_info)
 
 
 class OtherScheduler:

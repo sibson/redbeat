@@ -96,6 +96,29 @@ Pass ``last_run_at`` explicitly to use a particular timestamp::
 
 ``total_run_count`` is kept.
 
+Clearing Tasks
+~~~~~~~~~~~~~~
+``clear_schedule()`` removes every entry saved at runtime and returns how many
+it removed::
+
+    from redbeat import clear_schedule
+
+    clear_schedule(app)
+
+It is safe to call while Beat runs. It leaves alone:
+
+- Entries defined in ``beat_schedule``. Beat reinstalls them at every start, so
+  deleting them would not last, and keeping them keeps their run history. To
+  drop one for good, remove it from ``beat_schedule``; Beat deletes it at its
+  next start. To reset them too, delete the entries with ``delete()`` and
+  restart Beat.
+- Beat's lock.
+- Tasks Beat has already sent. They are in the broker queue and will still run;
+  revoking them is Celery's job (``app.control.revoke``).
+
+To delete a single entry, load it and call ``delete()``, which removes both its
+hash and its place in the schedule.
+
 Interval
 ~~~~~~~~
 An interval task is defined with the JSON like::
