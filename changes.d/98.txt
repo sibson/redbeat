@@ -1,2 +1,3 @@
-doc, document how to clear every stored entry, and that static
-`beat_schedule` entries are reinstalled at the next Beat start, fixes #98
+feature, `redbeat.clear_schedule(app)` removes every entry saved at runtime
+and returns how many it removed; static `beat_schedule` entries, their run
+history and Beat's lock are left alone, fixes #98
