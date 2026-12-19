@@ -669,8 +669,7 @@ class RedBeatScheduler(Scheduler):
             self.lock = None
         super().close()
         if self.exit_code is not None:
-            exit_code, self.exit_code = self.exit_code, None
-            raise SystemExit(exit_code)
+            raise SystemExit(self.exit_code)
 
     @property
     def info(self):

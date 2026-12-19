@@ -11,7 +11,7 @@ from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
-from redis.exceptions import ConnectionError, LockNotOwnedError
+from redis.exceptions import ConnectionError
 
 from redbeat import RedBeatScheduler
 from redbeat.schedulers import (
@@ -807,12 +807,15 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
         self.assertLessEqual(redis.pttl(self.s.lock_key), timeout_ms)
         self.assertGreater(redis.pttl(self.s.lock_key), timeout_ms - 1000)
 
-    def test_tick_on_a_lost_lock_raises(self):
+    def test_tick_on_an_expired_lock_exits(self):
         acquire_distributed_beat_lock(self.sender)
         get_redis(app=self.app).delete(self.s.lock_key)
 
-        with self.assertRaises(LockNotOwnedError):
-            self.s.tick()
+        with self.assertLogs('celery.beat', level='ERROR'):
+            with self.assertRaises(SystemExit) as exit:
+                self.s.tick()
+
+        self.assertEqual(exit.exception.code, 1)
 
     def test_close_releases_lock(self):
         acquire_distributed_beat_lock(self.sender)
