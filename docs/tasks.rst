@@ -108,7 +108,13 @@ everything to ``celery`` usually means it never imported the task modules.
 
 Any of these routes it, all covered in Celery's documentation:
 
-* make beat import the task modules (`task registration`_);
+* make beat import the task modules (`task registration`_). ``celery beat``
+  has no flag for this; list them on the app and start beat with that app::
+
+      app = Celery('proj', include=['proj.tasks'])
+
+      celery -A proj beat -S redbeat.RedBeatScheduler
+
 * route by task name with `task_routes`_;
 * set ``options`` on the entry (`beat entry fields`_), the same key in a JSON
   definition.
