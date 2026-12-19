@@ -1,0 +1,2 @@
+build, `make release` and `make bump-version` open a pull request instead of
+pushing to main, and `make release-tag` tags the release once its PR merges

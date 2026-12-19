@@ -31,16 +31,17 @@ CI
 
 Release
 ---------
- - release the next patch version to PyPI (runs tests before tagging):
-
-    make release
-
  - for a minor/major release, bump the version first -- this is the one
-   deliberate human decision in the process:
+   deliberate human decision in the process. It opens a PR; merge it:
 
     make bump-version BUMP=minor   # or BUMP=major
+
+ - open the release PR for the next version (runs tests first), from main:
+
     make release
 
- - create release in GitHub
+ - merge that PR with a merge commit or rebase, not a squash, then tag it;
+   the tag publishes to PyPI and creates the GitHub release:
 
-    open https://github.com/sibson/redbeat/tags
+    git switch main
+    make release-tag

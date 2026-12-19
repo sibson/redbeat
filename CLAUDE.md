@@ -41,17 +41,27 @@ callers ("used by X", "added for the Y flow", "handles the case from issue
 # Release Process
 
 Version is a committed field in `pyproject.toml`, managed with `uv version`.
-Always release from the `main` branch using the make target, which ensures
-tests pass before tagging:
+`main` takes changes only through a PR whose CI checks pass, admins included,
+so nothing pushes to it directly -- releases included. Start a release from
+an up-to-date `main` with the make target, which runs the tests first:
 
     make release
 
-This writes the `changes.d/` fragments into `CHANGES.txt` (preview with
-`make changes-preview`), releases the current version (stripping its `.devN`
-suffix) and bumps
-`pyproject.toml` to the next patch `.dev0` for further development. For a
-minor/major release, bump the version first -- this is the one deliberate
-human decision in the process:
+This opens a `release/vX.Y.Z` PR with two commits: one writes the
+`changes.d/` fragments into `CHANGES.txt` (preview with
+`make changes-preview`) and strips the `.devN` suffix, the next bumps
+`pyproject.toml` to the next patch `.dev0`. Merge it with a merge commit or
+rebase, never a squash, then tag the release commit, which publishes to PyPI:
+
+    git switch main
+    make release-tag
+
+For a minor/major release, bump the version first -- this is the one
+deliberate human decision in the process. `make bump-version` opens a PR;
+merge it before `make release`:
 
     make bump-version BUMP=minor   # or BUMP=major
-    make release
+
+Every `uv version` and `uv lock` runs with `--no-config`: a user-level
+`uv.toml` would otherwise be written into `uv.lock`, and CI's
+`uv sync --locked` rejects it.

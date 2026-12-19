@@ -1,4 +1,4 @@
-.PHONY: release release-check bump-version build docs unittests test setup lint clean veryclean clean-venv version changes-preview
+.PHONY: release release-tag release-check bump-version build docs unittests test setup lint clean veryclean clean-venv version changes-preview
 
 ifeq ($(shell command -v uv 2>/dev/null),)
 $(error uv is required. See https://astral.sh/uv/install.sh)
@@ -25,8 +25,9 @@ docs:
 # via `uv version` -- the version lives there now, not in git tags. Use
 # `make bump-version BUMP=minor|major` first for a minor/major release,
 # since deciding to bump those is a human call, not something to infer.
-VERSION := $(shell uv version --bump stable --dry-run --short --no-sync 2>/dev/null)
-NEXT_VERSION := $(shell uv version --bump patch --bump dev=0 --dry-run --short --no-sync 2>/dev/null)
+UV_VERSION = uv version --no-sync --no-config
+VERSION := $(shell $(UV_VERSION) --bump stable --dry-run --short 2>/dev/null)
+NEXT_VERSION := $(shell $(UV_VERSION) --bump patch --bump dev=0 --dry-run --short 2>/dev/null)
 
 ASSEMBLE_CHANGES = awk ' \
 	FILENAME != "CHANGES.txt" { \
@@ -44,21 +45,35 @@ changes-preview:
 	@$(ASSEMBLE_CHANGES) | awk 'NR > 2 && /^[0-9]+\.[0-9]+\.[0-9]+ \(/ { exit } { print }'
 
 release: release-check
-	@echo "releasing $(VERSION)"
-	uv version --bump stable --no-sync
+	@echo "preparing release $(VERSION)"
+	git switch -c release/v$(VERSION)
+	$(UV_VERSION) --bump stable
 	$(ASSEMBLE_CHANGES) > CHANGES.txt.new
 	mv CHANGES.txt.new CHANGES.txt
 	git rm -q --ignore-unmatch 'changes.d/*.txt'
 	sed -i '' -e "1s/.*/$(VERSION) ($(shell date '+%Y-%m-%d'))/" CHANGES.txt
 	git add pyproject.toml uv.lock CHANGES.txt
 	git commit -m"prepare for release of $(VERSION)"
-	git tag -a v$(VERSION) -m"release version $(VERSION)"
-	git push --tags
-	uv version --bump patch --bump dev=0 --no-sync
+	$(UV_VERSION) --bump patch --bump dev=0
 	printf "%s\n%s\n%s\n" "$(NEXT_VERSION) (unreleased)" "---------------------" "$$(cat CHANGES.txt)" > CHANGES.txt
 	git add pyproject.toml uv.lock CHANGES.txt
 	git commit -m"bump CHANGES.txt to $(NEXT_VERSION) for post-release development"
-	git push
+	git push -u origin release/v$(VERSION)
+	gh pr create --base main --head release/v$(VERSION) --title "release $(VERSION)" \
+		--body "Release $(VERSION). Merge with a merge commit or rebase, not a squash: \`make release-tag\` tags the 'prepare for release' commit."
+	@echo "once the PR merges: git switch main && make release-tag"
+
+release-tag:
+	test "`git rev-parse --abbrev-ref HEAD`" = "main"
+	git pull
+	@sha=$$(git log -1 --format=%H --grep='^prepare for release of '); \
+	test -n "$$sha" || { echo "no 'prepare for release' commit on main"; exit 1; }; \
+	ver=$$(git log -1 --format=%s $$sha | sed 's/^prepare for release of //'); \
+	if git rev-parse -q --verify "refs/tags/v$$ver" >/dev/null; then \
+		echo "v$$ver is already tagged; was the release PR squash-merged?"; exit 1; \
+	fi; \
+	echo "tagging $$sha as v$$ver"; \
+	git tag -a "v$$ver" -m"release version $$ver" "$$sha" && git push origin "v$$ver"
 
 release-check:
 	# ensure on main branch
@@ -70,16 +85,20 @@ release-check:
 	$(MAKE) test
 
 # Force the next release to be a minor/major bump instead of the patch bump
-# `release` does on its own. Run this, commit and push, then `make release`.
+# `release` does on its own. Merge the PR this opens, then `make release`.
 bump-version:
 	@test -n "$(BUMP)" || (echo "usage: make bump-version BUMP=minor|major" && exit 1)
-	uv version --bump $(BUMP) --bump dev=0 --no-sync
-	git add pyproject.toml uv.lock
-	git commit -m"target next $(BUMP) release, $$(uv version --short --no-sync)"
-	git push
+	$(UV_VERSION) --bump $(BUMP) --bump dev=0
+	@next=$$($(UV_VERSION) --short); \
+	git switch -c bump/$$next && \
+	git add pyproject.toml uv.lock && \
+	git commit -m"target next $(BUMP) release, $$next" && \
+	git push -u origin bump/$$next && \
+	gh pr create --base main --head bump/$$next --title "target next $(BUMP) release, $$next" \
+		--body "Version bump to $$next ahead of \`make release\`."
 
 version:
-	@uv version --short --no-sync
+	@$(UV_VERSION) --short
 
 clean:
 	rm -f dist/*
