@@ -43,7 +43,7 @@ jobs:
         run: make unittests
 
   integration:
-    name: Integration (real Redis and Redis Cluster)
+    name: Integration (real Redis, Sentinel and Redis Cluster)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
