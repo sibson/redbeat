@@ -1,0 +1,39 @@
+site_name: Celery RedBeat
+site_description: A Celery Beat Scheduler using Redis for persistent storage
+repo_url: https://github.com/sibson/redbeat
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - content.code.copy
+
+nav:
+  - Introduction: index.md
+  - Configuration: config.md
+  - Creating Tasks: tasks.md
+  - Design: design.md
+  - Contributing: contributing.md
+
+markdown_extensions:
+  - admonition
+  - tables
+  - pymdownx.snippets:
+      check_paths: true
+  - pymdownx.superfences
+
+plugins:
+  - search
+
+validation:
+  links:
+    anchors: warn
