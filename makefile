@@ -19,7 +19,7 @@ unittests:
 	uv run python -m unittest discover tests
 
 docs:
-	uv run $(MAKE) -C docs/ html
+	uv run --locked --extra docs mkdocs build --strict
 
 # VERSION/NEXT_VERSION are computed once, at parse time, from pyproject.toml
 # via `uv version` -- the version lives there now, not in git tags. Use
@@ -83,7 +83,7 @@ version:
 
 clean:
 	rm -f dist/*
-	rm -rf docs/_build docs/_static docs/_templates
+	rm -rf site
 
 veryclean: clean clean-venv
 

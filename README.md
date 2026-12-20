@@ -1,12 +1,11 @@
-# RedBeat
-
 [![Python Versions](https://img.shields.io/pypi/pyversions/celery-redbeat.svg)](https://pypi.python.org/pypi/celery-redbeat)
 [![PyPI Package](https://img.shields.io/pypi/v/celery-redbeat.svg)](https://pypi.python.org/pypi/celery-redbeat)
 [![Actions Status](https://github.com/sibson/redbeat/workflows/RedBeat%20CI/badge.svg)](https://github.com/sibson/redbeat/actions)
 [![ReadTheDocs](https://readthedocs.org/projects/redbeat/badge/?version=latest&style=flat)](https://redbeat.readthedocs.io/en/latest/)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 
-<!-- docs-start -->
+<!-- --8<-- [start:body] -->
+# RedBeat
 
 [RedBeat](https://github.com/sibson/redbeat) is a
 [Celery Beat Scheduler](http://celery.readthedocs.org/en/latest/userguide/periodic-tasks.html)
@@ -98,3 +97,4 @@ You can also quickly fire up a sample Beat instance with:
 ```console
 celery beat --config exampleconf
 ```
+<!-- --8<-- [end:body] -->

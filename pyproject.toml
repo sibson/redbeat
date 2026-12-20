@@ -36,8 +36,8 @@ dependencies = [
 
 [project.optional-dependencies]
 docs = [
-    "sphinx",
-    "myst-parser",
+    "mkdocs>=1.6,<2",
+    "mkdocs-material",
 ]
 
 [project.urls]
@@ -66,6 +66,7 @@ include = [
     "*.txt",
     "exampleconf.py",
     "LICENSE",
+    "mkdocs.yml",
     "pyproject.toml",
 ]
 

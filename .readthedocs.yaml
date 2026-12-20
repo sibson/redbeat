@@ -6,12 +6,10 @@ build:
   tools:
     python: "3.11"
 
-sphinx:
-  configuration: docs/conf.py
+mkdocs:
+  configuration: mkdocs.yml
   fail_on_warning: true
 
-# docs/conf.py imports redbeat to read __version__, so the package must be
-# installed before Sphinx runs.
 python:
   install:
     - method: pip
