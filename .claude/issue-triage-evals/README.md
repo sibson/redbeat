@@ -75,7 +75,7 @@ reasons that have nothing to do with triage quality.
 ## Running them
 
 Ask Claude: **"run the issue-triage evals"**. For each case it spawns two
-subagents in the same turn — one pointed at `.claude/skills/issue-triage/`, one
+subagents in the same turn — one with the `issue-triage` skill from the `sibson-skills` plugin, one
 with no skill as a baseline — saving outputs under
 `issue-triage-workspace/iteration-N/<eval-name>/{with_skill,without_skill}/`.
 Then it grades each assertion, aggregates, and shows the comparison.
@@ -140,3 +140,7 @@ check has to be right about that world, or it only measures credulity.
   two runs that disagreed about whether the bug was fixed.
 - When a case fails, decide which is wrong — the skill or the expectation —
   before editing either.
+- `.claude/issue-triage.md` must not name an eval case's issue, nor an issue
+  its assertions expect a run to find. Every with_skill run reads that file, so
+  a number there is the answer handed over. `check_no_spoilers.py` enforces
+  it in CI.
