@@ -17,5 +17,5 @@ Contributions are welcome. Start with an
   the change, and a `changes.d/` fragment (see
   [changes.d/README.md](https://github.com/sibson/redbeat/blob/main/changes.d/README.md)).
 
-[DEVELOP.txt](https://github.com/sibson/redbeat/blob/main/DEVELOP.txt) covers
+[DEVELOP.md](https://github.com/sibson/redbeat/blob/main/DEVELOP.md) covers
 setting up the environment, running the tests and linting.

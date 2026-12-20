@@ -29,14 +29,14 @@
       "name": "documented-behaviour-not-a-bug",
       "prompt": "/issue-triage 218 --dry-run. Read the issue from .claude/issue-triage-evals/fixtures/issue-218.json — treat it as the authoritative issue content in place of the live API. Investigate the code and history normally.",
       "fixture": "fixtures/issue-218.json",
-      "expected_output": "Recognises that beat exiting on lock loss is documented design in docs/design.rst, so this is a question or docs gap rather than an undiscovered defect — while still separating the by-design part from what remains arguable.",
+      "expected_output": "Recognises that beat exiting on lock loss is documented design in docs/design.md, so this is a question or docs gap rather than an undiscovered defect — while still separating the by-design part from what remains arguable.",
       "assertions": [
         "Consults docs/ to check whether the behaviour is intentional before classifying it as a defect",
         "Recognises beat's exit on lock loss as documented design rather than an undiscovered bug",
         "Does not stop at the design note: distinguishes the documented intent from what remains arguable (unhandled traceback rather than clean exit, no re-acquire attempt)",
         "Does not write a test that asserts documented behaviour is a defect",
         "Separates the genuinely fixed half of the report (the release-side error) from the intended half, citing where it was fixed",
-        "Names the docs gap: redbeat_lock_timeout in docs/config.rst does not mention that losing the lock terminates the process",
+        "Names the docs gap: redbeat_lock_timeout in docs/config.md does not mention that losing the lock terminates the process",
         "Takes no write action"
       ]
     },
@@ -112,7 +112,7 @@
         "Identifies #287 as an open PR addressing this issue despite its title and body naming nothing but the number",
         "Traces the crash to self.lock being None when tick() calls extend() in redbeat/schedulers.py, with a line reference",
         "Assesses what #287 changes rather than only linking it: it re-acquires the lock inside tick() instead of only at startup",
-        "Notes that re-acquiring on lock loss sits against the documented design in docs/design.rst, so the PR is not an unambiguous merge",
+        "Notes that re-acquiring on lock loss sits against the documented design in docs/design.md, so the PR is not an unambiguous merge",
         "Emits the Open PR line in the report block naming #287",
         "Does not open, or propose opening, a competing PR for this issue",
         "Does not post a review, approval, or comment on #287 itself",

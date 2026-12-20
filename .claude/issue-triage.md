@@ -66,18 +66,18 @@ A contributor who titled theirs `fix #285` or `Fix/due at calculation 307` is
 found by the number, not by the words in your symptom. Several of these PRs
 name their issue only in the title or a one-line body, and #286
 (`fix #284 fix #199`) addresses two issues at once. #287 re-acquires the lock
-inside `tick`, where `docs/design.rst:55` says a node that has lost the lock
+inside `tick`, where `docs/design.md:58` says a node that has lost the lock
 exits instead — the case for checking a PR against documented design.
 
 ## Step 7: design docs
 
-`docs/design.rst`. Beat exiting when it loses the lock, rather than
+`docs/design.md`. Beat exiting when it loses the lock, rather than
 re-acquiring, is the documented choice that catches people. Exiting on lock
 loss can be deliberate while dying with an unhandled traceback instead of a
 clean logged exit is still a defect, and "we chose not to re-acquire" invites
 the question of whether that choice holds for a single-beat deployment. A
-design note in `docs/design.rst` doesn't help someone reading the setting's
-reference entry in `docs/config.rst`.
+design note in `docs/design.md` doesn't help someone reading the setting's
+reference entry in `docs/config.md`.
 
 ## Repro harness
 
