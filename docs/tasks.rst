@@ -121,24 +121,35 @@ hash and its place in the schedule.
 
 Queues and routing
 ~~~~~~~~~~~~~~~~~~
-RedBeat routes tasks the way Celery beat does. Options set on the task
-decorator, such as ``@shared_task(queue='my_queue')``, only apply when the task
-is registered **in the beat process**; otherwise beat sends it by name and it
-goes to the default queue. Celery's docs do not cover this case, so beat sending
-everything to ``celery`` usually means it never imported the task modules.
+Beat only sees options set on the task decorator, such as
+``@shared_task(queue='my_queue')``, when the beat process has imported the
+module that defines the task. If it has not, beat sends the task by name and it
+goes to the default queue, ``celery``. So if a task decorated with a queue keeps
+arriving on ``celery``, beat has not imported its module.
 
-Any of these routes it, all covered in Celery's documentation:
+There are three ways to send it to the right queue.
 
-* make beat import the task modules (`task registration`_). ``celery beat``
-  has no flag for this; list them on the app and start beat with that app::
+Import the task modules in beat by listing them in ``include`` on the app beat
+runs (see `task registration`_)::
 
-      app = Celery('proj', include=['proj.tasks'])
+    app = Celery('proj', include=['proj.tasks'])
 
-      celery -A proj beat -S redbeat.RedBeatScheduler
+Then start beat with that app::
 
-* route by task name with `task_routes`_;
-* set ``options`` on the entry (`beat entry fields`_), the same key in a JSON
-  definition.
+    celery -A proj beat -S redbeat.RedBeatScheduler
+
+Route the task by name with `task_routes`_, which works whether or not beat has
+imported it::
+
+    app.conf.task_routes = {'proj.tasks.some_task': {'queue': 'my_queue'}}
+
+Set the queue on the entry itself with ``options`` (see `beat entry fields`_)::
+
+    entry = RedBeatSchedulerEntry('task-name', 'proj.tasks.some_task', interval,
+                                  options={'queue': 'my_queue'})
+    entry.save()
+
+A JSON definition takes the same ``"options"`` key.
 
 .. _`task registration`: https://docs.celeryq.dev/en/stable/userguide/tasks.html
 .. _`task_routes`: https://docs.celeryq.dev/en/stable/userguide/configuration.html#task-routes
