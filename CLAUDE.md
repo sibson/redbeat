@@ -4,6 +4,14 @@ Tests are stdlib `unittest`, not pytest -- pytest is not installed. Run them
 with `make test` (`uv run python -m unittest discover tests`); no live Redis
 is needed, `fakeredis` covers it.
 
+`tests/integration/` runs the same scheduler paths against a real Redis and a
+3-node Redis Cluster, going through `get_redis()` from config instead of an
+injected `FakeRedis`. It skips unless `REDBEAT_TEST_REDIS_URL` /
+`REDBEAT_TEST_CLUSTER_NODE` are set; `make integration-up`, `make integration`,
+`make integration-down` drive it with Docker, and CI runs it as its own job.
+It flushes the servers it points at, so never aim those variables at a shared
+Redis.
+
 Two harness conventions in `tests/basecase.py` are easy to get wrong, and both
 fail silently rather than loudly:
 

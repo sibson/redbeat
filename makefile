@@ -1,4 +1,4 @@
-.PHONY: release release-check bump-version build docs unittests test setup lint clean veryclean clean-venv version changes-preview
+.PHONY: release release-check bump-version build docs unittests test setup lint clean veryclean clean-venv version changes-preview integration integration-up integration-down
 
 ifeq ($(shell command -v uv 2>/dev/null),)
 $(error uv is required. See https://astral.sh/uv/install.sh)
@@ -17,6 +17,31 @@ build:
 
 unittests:
 	uv run python -m unittest discover tests
+
+REDIS_IMAGE ?= redis:7
+
+integration-up:
+	docker run -d --rm --name redbeat-it-redis -p 6399:6379 $(REDIS_IMAGE)
+	docker run -d --rm --name redbeat-it-cluster -p 30001-30003:30001-30003 $(REDIS_IMAGE) sh -c '\
+		for p in 30001 30002 30003; do \
+			redis-server --port $$p --cluster-enabled yes --cluster-config-file nodes-$$p.conf \
+				--save "" --daemonize yes; \
+		done; \
+		sleep 1; \
+		redis-cli --cluster create 127.0.0.1:30001 127.0.0.1:30002 127.0.0.1:30003 --cluster-yes; \
+		tail -f /dev/null'
+	for i in $$(seq 30); do \
+		docker exec redbeat-it-cluster redis-cli -p 30001 cluster info | grep -q cluster_state:ok && exit 0; \
+		sleep 1; \
+	done; \
+	echo "redis cluster did not come up"; exit 1
+
+integration-down:
+	docker rm -f redbeat-it-redis redbeat-it-cluster
+
+integration:
+	REDBEAT_TEST_REDIS_URL=redis://localhost:6399/0 REDBEAT_TEST_CLUSTER_NODE=localhost:30001 \
+		uv run python -m unittest discover -s tests/integration -t .
 
 docs:
 	uv run --locked --extra docs mkdocs build --strict
