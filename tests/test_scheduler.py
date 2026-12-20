@@ -89,7 +89,7 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
         self.assertNotIn(later.name, schedule)
 
     def test_stored_entries_are_listable_via_the_schedule_key(self):
-        # the recipe documented in docs/tasks.rst: .schedule is a due-window
+        # the recipe documented in docs/tasks.md: .schedule is a due-window
         # query, walking the sorted set is how you enumerate every entry
         due = self.create_entry(name='due', s=due_now).save()
         later = self.create_entry(name='later', s=self.due_later).save()
