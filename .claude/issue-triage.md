@@ -69,6 +69,11 @@ name their issue only in the title or a one-line body, and #286
 inside `tick`, where `docs/design.rst:55` says a node that has lost the lock
 exits instead — the case for checking a PR against documented design.
 
+Read a PR's review state before recommending it: `gh pr view N --json
+reviewDecision,reviews,commits`. A green, mergeable PR can still carry
+sibson's `CHANGES_REQUESTED`; say whether the commits after that review answer
+it, since a stale request blocks the merge until it is re-reviewed.
+
 ## Step 7: design docs
 
 `docs/design.rst`. Beat exiting when it loses the lock, rather than

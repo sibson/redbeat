@@ -4,6 +4,11 @@ Tests are stdlib `unittest`, not pytest -- pytest is not installed. Run them
 with `make test` (`uv run python -m unittest discover tests`); no live Redis
 is needed, `fakeredis` covers it.
 
+A user-level uv config (an `exclude-newer` setting, say) makes `uv run` relock
+and rewrite the committed `uv.lock`. When testing someone else's branch, run
+`UV_NO_CONFIG=1 UV_LOCKED=1 make test` so the lock stays as committed, and
+discard any `uv.lock` change you did not mean to make.
+
 Two harness conventions in `tests/basecase.py` are easy to get wrong, and both
 fail silently rather than loudly:
 
