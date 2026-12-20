@@ -1,0 +1,4 @@
+doc, the Redis Cluster section says managed services in cluster mode, such as
+MemoryDB, need `redis-cluster://` or `'cluster': True`, since a plain
+`redis://` URL fails with `CROSSSLOT`, and the documented default
+`redbeat_key_prefix` is corrected to `'redbeat:'`, fixes #296

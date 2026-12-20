@@ -47,7 +47,7 @@ Additional SSL options used when using the ``rediss`` scheme in
 ``redbeat_key_prefix``
 ~~~~~~~~~~~~~~~~~~~~~~
 
-A prefix for all keys created by RedBeat, defaults to ``'redbeat'``.
+A prefix for all keys created by RedBeat, defaults to ``'redbeat:'``.
 
 ``redbeat_lock_key``
 ~~~~~~~~~~~~~~~~~~~~
@@ -179,6 +179,16 @@ Some notes about the configuration:
 * hostname and port are ignored within the actual URL. Redis Cluster
   uses the ``startup_nodes`` option, and the remaining options are sent
   as keyword arguments to ``RedisCluster()``.
+
+* to keep the URL as given, for example a ``rediss://`` configuration
+  endpoint, set ``'cluster': True`` in ``REDBEAT_REDIS_OPTIONS`` instead.
+  RedBeat then connects with ``RedisCluster.from_url()``.
+
+* a cluster needs one of these two forms. Managed services that run in
+  cluster mode, such as Amazon MemoryDB or ElastiCache with cluster mode
+  enabled, count as a cluster even behind a single endpoint. Pointed at
+  one with a plain ``redis://`` or ``rediss://`` URL, RedBeat fails with
+  ``CROSSSLOT Keys in request don't hash to the same slot``.
 
 .. _requirements:
 
