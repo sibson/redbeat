@@ -83,6 +83,3 @@ jobs:
 
       - name: Run flake8
         run: make lint
-
-      - name: Check the triage project file names no eval case
-        run: uv run python .claude/issue-triage-evals/check_no_spoilers.py

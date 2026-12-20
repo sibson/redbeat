@@ -88,6 +88,9 @@ python .claude/issue-triage-evals/check_no_writes.py \
     issue-triage-workspace/iteration-N/*/*/transcript.jsonl
 ```
 
+Before recording the run, the plugin's `evals/check_no_spoilers.py` must pass
+on `.claude/issue-triage.md` and this directory.
+
 ## Adding a case
 
 ```
@@ -140,7 +143,3 @@ check has to be right about that world, or it only measures credulity.
   two runs that disagreed about whether the bug was fixed.
 - When a case fails, decide which is wrong — the skill or the expectation —
   before editing either.
-- `.claude/issue-triage.md` must not name an eval case's issue, nor an issue
-  its assertions expect a run to find. Every with_skill run reads that file, so
-  a number there is the answer handed over. `check_no_spoilers.py` enforces
-  it in CI.
