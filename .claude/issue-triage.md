@@ -52,8 +52,8 @@ re-election; lock release on shutdown; entries disappearing from the schedule.
 `LockNotOwnedError` alone spans a documented design exit, a stale lock after
 restart, and a null lock after a dropped connection.
 
-Search wording: `due_at` finds #210; `due_at remaining_estimate` does not,
-because the 2021 report never used the second word.
+Search wording: older reports describe the behaviour, not the internals, so a
+bare `due_at` search reaches threads that `due_at remaining_estimate` misses.
 
 ## Step 6: open PRs
 
@@ -62,12 +62,12 @@ search_pull_requests   repo:sibson/redbeat is:open <NNN>
 list_pull_requests     state=open              # under a dozen
 ```
 
-A contributor who titled theirs `fix #285` or `Fix/due at calculation 307` is
-found by the number, not by the words in your symptom. Several of these PRs
-name their issue only in the title or a one-line body, and #286
-(`fix #284 fix #199`) addresses two issues at once. #287 re-acquires the lock
-inside `tick`, where `docs/design.md:58` says a node that has lost the lock
-exits instead — the case for checking a PR against documented design.
+A contributor who titled theirs `fix #NNN` is found by the number, not by the
+words in your symptom. Several of these PRs name their issue only in the title
+or a one-line body, and one PR can address two issues at once. Check a PR
+against documented design too: one that re-acquires the lock inside `tick`
+runs against `docs/design.md:58`, which says a node that has lost the lock
+exits instead.
 
 ## Step 7: design docs
 
@@ -112,31 +112,28 @@ from celery.schedules import crontab
 from tests.basecase import RedBeatCase
 
 
-class test_Issue_307(RedBeatCase):
-    """due_at adds remaining_estimate to last_run_at instead of now.
+class test_Issue_NNN(RedBeatCase):
+    """<the defect, in one line>.
 
-    https://github.com/sibson/redbeat/issues/307
+    https://github.com/sibson/redbeat/issues/NNN
 
-    Expected: the next 06:00 UTC occurrence after now.
-    Actual:   last_run_at + (time from now until that occurrence).
+    Expected: <what should happen>.
+    Actual:   <what main does instead>.
 
     TRIAGE ARTIFACT -- this file is temporary. When the fix lands, move this
-    test into tests/test_entry.py::test_RedBeatEntry, drop the
-    expectedFailure marker, rename it for the behaviour it checks rather
-    than the issue number, and delete this file.
+    test into its topical file (table below), drop the expectedFailure
+    marker, rename it for the behaviour it checks rather than the issue
+    number, and delete this file.
     """
 
     @unittest.expectedFailure
-    def test_due_at_uses_now_not_last_run_at(self):
+    def test_<behaviour>(self):
         now = datetime(2026, 1, 21, 21, 32, tzinfo=timezone.utc)
         entry = self.create_entry(
             s=crontab(hour=6, minute=0, nowfun=lambda: now),
-            last_run_at=datetime(2026, 1, 21, 6, 0, tzinfo=timezone.utc),
         )
 
-        self.assertEqual(
-            entry.due_at, datetime(2026, 1, 22, 6, 0, tzinfo=timezone.utc)
-        )
+        self.assertEqual(<observed>, <expected>)
 ```
 
 `self.create_entry(name=, task=, s=, run_every=, **kwargs)` builds a
@@ -216,12 +213,6 @@ in the issue thread per the decision table.
 
 ## Fix PRs
 
-`CHANGES.txt` entry under the `(unreleased)` heading:
-`- bugfix, <description>, fixes #NNN`.
-
-## Cases behind the rules
-
-- #270: "does this still occur with 2.3.2?" unanswered since early 2025, with
-  no label at all — the overdue check's second rule.
-- #285 is confirmed with an open PR; #307 is both confirmed and a duplicate of
-  #210 with an open PR — classification unchanged by a PR in review.
+A changelog fragment `changes.d/NNN.txt` reading
+`bugfix, <description>, fixes #NNN` (see `changes.d/README.md`). Leave
+`CHANGES.txt` alone: `make release` folds the fragments into it.
