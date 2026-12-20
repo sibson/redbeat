@@ -1,7 +1,7 @@
 # issue-triage: redbeat
 
-Project facts for the shared `issue-triage` skill, from the `agent-skills`
-plugin (sibson/agent-skills). The skill reads this file first. Edit the
+Project facts for the shared `issue-triage` skill, from the `sibson-skills`
+plugin (sibson/sibson-skills). The skill reads this file first. Edit the
 process in that repo; edit this file here.
 
 ## Repository
