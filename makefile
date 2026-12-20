@@ -21,7 +21,10 @@ unittests:
 REDIS_IMAGE ?= redis:7
 
 integration-up:
-	docker run -d --rm --name redbeat-it-redis -p 6399:6379 $(REDIS_IMAGE)
+	docker run -d --rm --name redbeat-it-redis -p 6399:6399 -p 26399:26399 $(REDIS_IMAGE) sh -c '\
+		redis-server --port 6399 --save "" --daemonize yes; \
+		printf "port 26399\nsentinel monitor redbeat-it 127.0.0.1 6399 1\n" > /tmp/sentinel.conf; \
+		exec redis-sentinel /tmp/sentinel.conf'
 	docker run -d --rm --name redbeat-it-cluster -p 30001-30003:30001-30003 $(REDIS_IMAGE) sh -c '\
 		for p in 30001 30002 30003; do \
 			redis-server --port $$p --cluster-enabled yes --cluster-config-file nodes-$$p.conf \
@@ -31,16 +34,20 @@ integration-up:
 		redis-cli --cluster create 127.0.0.1:30001 127.0.0.1:30002 127.0.0.1:30003 --cluster-yes; \
 		tail -f /dev/null'
 	for i in $$(seq 30); do \
-		docker exec redbeat-it-cluster redis-cli -p 30001 cluster info | grep -q cluster_state:ok && exit 0; \
+		docker exec redbeat-it-cluster redis-cli -p 30001 cluster info | grep -q cluster_state:ok \
+			&& docker exec redbeat-it-redis redis-cli -p 26399 sentinel get-master-addr-by-name redbeat-it \
+				| grep -q 6399 \
+			&& exit 0; \
 		sleep 1; \
 	done; \
-	echo "redis cluster did not come up"; exit 1
+	echo "redis cluster or sentinel did not come up"; exit 1
 
 integration-down:
 	docker rm -f redbeat-it-redis redbeat-it-cluster
 
 integration:
 	REDBEAT_TEST_REDIS_URL=redis://localhost:6399/0 REDBEAT_TEST_CLUSTER_NODE=localhost:30001 \
+		REDBEAT_TEST_SENTINEL=localhost:26399 \
 		uv run python -m unittest discover -s tests/integration -t .
 
 docs:

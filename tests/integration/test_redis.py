@@ -18,10 +18,11 @@ from redbeat.schedulers import (
 
 REDIS_URL = os.environ.get('REDBEAT_TEST_REDIS_URL')
 CLUSTER_NODE = os.environ.get('REDBEAT_TEST_CLUSTER_NODE')
+SENTINEL = os.environ.get('REDBEAT_TEST_SENTINEL')
 
 
-def cluster_host_port():
-    host, port = CLUSTER_NODE.rsplit(':', 1)
+def host_port(address):
+    host, port = address.rsplit(':', 1)
     return host, int(port)
 
 
@@ -163,11 +164,24 @@ class test_standalone_with_retry_period(RealRedisBehaviour, TestCase):
     config = {'redbeat_redis_url': REDIS_URL, 'redbeat_redis_options': {'retry_period': 5}}
 
 
+@skipUnless(SENTINEL, 'set REDBEAT_TEST_SENTINEL to run against a real Redis Sentinel')
+class test_sentinel(RealRedisBehaviour, TestCase):
+    @property
+    def config(self):
+        return {
+            'redbeat_redis_url': 'redis-sentinel://',
+            'redbeat_redis_options': {
+                'sentinels': [host_port(SENTINEL)],
+                'service_name': 'redbeat-it',
+            },
+        }
+
+
 @skipUnless(CLUSTER_NODE, 'set REDBEAT_TEST_CLUSTER_NODE to run against a real Redis Cluster')
 class test_cluster_url(RealRedisBehaviour, TestCase):
     @property
     def config(self):
-        host, port = cluster_host_port()
+        host, port = host_port(CLUSTER_NODE)
         return {
             'redbeat_redis_url': 'redis-cluster://',
             'redbeat_redis_options': {'startup_nodes': [{'host': host, 'port': port}]},
