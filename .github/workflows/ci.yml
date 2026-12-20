@@ -24,8 +24,6 @@ jobs:
       matrix:
         os: [ubuntu-latest] #, windows-latest] tests fail on windows
         python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
-    env:
-      UV_PYTHON: ${{ matrix.python-version }}
 
     steps:
       - name: Check out source
@@ -35,6 +33,7 @@ jobs:
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
           enable-cache: true
+          python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
         run: uv sync --locked
