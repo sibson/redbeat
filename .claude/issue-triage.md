@@ -50,6 +50,15 @@ restart, and a null lock after a dropped connection.
 Search wording: older reports describe the behaviour, not the internals, so a
 bare `due_at` search reaches threads that `due_at remaining_estimate` misses.
 
+## Step 6: open PRs
+
+New contributors are limited to one open pull request, a GitHub setting the
+interaction-limits API does not report. A second fix from the same person
+arrives as an issue linking a branch on their fork, as #373 did while #372 was
+open. Review that branch like a PR, but leave it for them to open once the
+first merges: carrying their commits in a `sibson` PR keeps their commit
+authorship but takes the PR credit from them.
+
 ## Step 7: design docs
 
 `docs/architecture.md` and the "High Availability" section of
