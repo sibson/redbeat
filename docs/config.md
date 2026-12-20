@@ -15,7 +15,7 @@ URL to redis server used to store the schedule, defaults to value of
 
 Options for the redis connection used to store the schedule. RedBeat
 consumes its own keys from this dict (`retry_period`, `cluster`,
-`sentinels`, `service_name`, `sentinel_kwargs`, `startup_nodes`)
+`sentinels`, `service_name`, `master_name`, `sentinel_kwargs`, `startup_nodes`)
 and passes everything else through to the redis client, so any option
 accepted by redis-py (`password`, `socket_timeout`,
 `credential_provider`, ...) can be given here. Unknown options are
@@ -131,13 +131,31 @@ REDBEAT_REDIS_OPTIONS = {
 Some notes about the configuration:
 
 - note the use of `redis-sentinel` schema within the URL.
-- hostname and port are ignored within the actual URL. Sentinel uses
-  the `sentinels` setting to create a `Sentinel()` instead of
+- hostname and port are ignored within a `redis-sentinel` URL. Sentinel
+  uses the `sentinels` setting to create a `Sentinel()` instead of
   the configuration URL.
 - `db` is optional and defaults to `0`.
 - `sentinel_kwargs` is optional and is passed to `redis.Sentinel()`.
   For example, if sentinel has set a password, `sentinel_kwargs` can be
   set to `{'password': 'sentinel_password'}`
+
+RedBeat also accepts celery's native sentinel URL, so the broker settings
+can be reused as they are:
+
+```python
+# celeryconfig.py
+REDBEAT_REDIS_URL = 'sentinel://:123@192.168.1.1:26379/0;sentinel://:123@192.168.1.2:26379/0'
+REDBEAT_REDIS_OPTIONS = {
+    'master_name': 'master',
+    'sentinel_kwargs': {'password': 'sentinel_password'},
+}
+```
+
+With a `sentinel://` (or `redis+sentinel://`) URL and no `sentinels`
+setting, the sentinel hosts come from the `;`-separated URLs, and the
+password, username and `db` from the first one; a port defaults to
+`26379`. Settings in `REDBEAT_REDIS_OPTIONS` take precedence over the
+URL. `master_name` is accepted as a synonym for `service_name`.
 
 Until 2.5.0 RedBeat will still fall back to `BROKER_URL` and
 `BROKER_TRANSPORT_OPTIONS` when the `REDBEAT_*` settings are not

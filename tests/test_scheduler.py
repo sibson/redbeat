@@ -535,6 +535,90 @@ class SentinelRedBeatCase(AppCase):
         assert client_connection_kwargs.get('username') == 'acl-user'
 
 
+class SentinelSchemeAliasRedBeatCase(AppCase):
+    config_dict = {
+        'REDBEAT_KEY_PREFIX': 'rb-tests:',
+        'redbeat_key_prefix': 'rb-tests:',
+    }
+    BROKER_TRANSPORT_OPTIONS = {
+        'sentinels': [('192.168.1.1', 26379), ('192.168.1.2', 26379), ('192.168.1.3', 26379)],
+        'service_name': 'master',
+        'socket_timeout': 0.1,
+    }
+
+    def setup(self):  # celery3
+        self.app.conf.add_defaults(deepcopy(self.config_dict))
+
+    def test_sentinel_scheme_alias(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'sentinel://redis-sentinel:26379/0',
+                'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS,
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        assert 'Sentinel' in str(redis_client.connection_pool)
+
+    def test_redis_plus_sentinel_scheme_alias(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'redis+sentinel://redis-sentinel:26379/0',
+                'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS,
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        assert 'Sentinel' in str(redis_client.connection_pool)
+
+    def sentinel_hosts(self):
+        return [
+            (
+                node.connection_pool.connection_kwargs['host'],
+                node.connection_pool.connection_kwargs['port'],
+            )
+            for node in self.app.redbeat_sentinel.sentinels
+        ]
+
+    def test_celery_native_sentinel_config_reads_hosts_from_url(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'sentinel://:s3cret@h1:26380/2;sentinel://:s3cret@h2',
+                'BROKER_TRANSPORT_OPTIONS': {'master_name': 'mymaster'},
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        assert self.sentinel_hosts() == [('h1', 26380), ('h2', 26379)]
+        assert redis_client.connection_pool.service_name == 'mymaster'
+        connection_kwargs = redis_client.connection_pool.connection_kwargs
+        assert connection_kwargs['password'] == 's3cret'
+        assert connection_kwargs['db'] == 2
+
+    def test_explicit_sentinels_option_overrides_url_hosts(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'sentinel://h1:26379;sentinel://h2:26379',
+                'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS,
+            }
+        )
+        get_redis(app=self.app)
+        assert self.sentinel_hosts() == self.BROKER_TRANSPORT_OPTIONS['sentinels']
+
+    def test_redbeat_redis_options_override_url_credentials(self):
+        self.app.conf.update(
+            {
+                'redbeat_redis_url': 'sentinel://:from-url@h1:26379/2',
+                'redbeat_redis_options': {
+                    'master_name': 'mymaster',
+                    'password': 'from-options',
+                    'db': 5,
+                },
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        connection_kwargs = redis_client.connection_pool.connection_kwargs
+        assert connection_kwargs['password'] == 'from-options'
+        assert connection_kwargs['db'] == 5
+
+
 class SeparateOptionsForSchedulerCase(AppCase):
     config_dict = {
         'REDBEAT_KEY_PREFIX': 'rb-tests:',
