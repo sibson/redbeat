@@ -152,7 +152,11 @@ def get_redis(app=None):
                 **connection_kwargs,
             )
             setattr(app, REDBEAT_SENTINEL_KEY, sentinel)
-            connection = None
+            # the pool asks sentinel for the master on every reconnect, so
+            # one client follows a failover
+            connection = sentinel.master_for(
+                redis_options.get('service_name', 'master'), db=redis_options.get('db', 0)
+            )
         elif conf.redis_url.startswith('rediss'):
             _log_skipped_broker_options(skipped_options)
             ssl_options = {'ssl_cert_reqs': ssl.CERT_REQUIRED}
@@ -177,15 +181,6 @@ def get_redis(app=None):
 
         if connection:
             _set_redbeat_connect(app, REDBEAT_REDIS_KEY, connection, retry_period)
-
-    if hasattr(app, REDBEAT_SENTINEL_KEY) and isinstance(
-        getattr(app, REDBEAT_SENTINEL_KEY), Sentinel
-    ):
-        sentinel = getattr(app, REDBEAT_SENTINEL_KEY)
-        connection = sentinel.master_for(
-            redis_options.get('service_name', 'master'), db=redis_options.get('db', 0)
-        )
-        _set_redbeat_connect(app, REDBEAT_REDIS_KEY, connection, retry_period)
 
     return getattr(app, REDBEAT_REDIS_KEY)
 
