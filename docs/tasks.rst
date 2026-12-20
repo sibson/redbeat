@@ -119,6 +119,42 @@ It is safe to call while Beat runs. It leaves alone:
 To delete a single entry, load it and call ``delete()``, which removes both its
 hash and its place in the schedule.
 
+Queues and routing
+~~~~~~~~~~~~~~~~~~
+Beat only sees options set on the task decorator, such as
+``@shared_task(queue='my_queue')``, when the beat process has imported the
+module that defines the task. If it has not, beat sends the task by name and it
+goes to the default queue, ``celery``. So if a task decorated with a queue keeps
+arriving on ``celery``, beat has not imported its module.
+
+There are three ways to send it to the right queue.
+
+Import the task modules in beat by listing them in ``include`` on the app beat
+runs (see `task registration`_)::
+
+    app = Celery('proj', include=['proj.tasks'])
+
+Then start beat with that app::
+
+    celery -A proj beat -S redbeat.RedBeatScheduler
+
+Route the task by name with `task_routes`_, which works whether or not beat has
+imported it::
+
+    app.conf.task_routes = {'proj.tasks.some_task': {'queue': 'my_queue'}}
+
+Set the queue on the entry itself with ``options`` (see `beat entry fields`_)::
+
+    entry = RedBeatSchedulerEntry('task-name', 'proj.tasks.some_task', interval,
+                                  options={'queue': 'my_queue'})
+    entry.save()
+
+A JSON definition takes the same ``"options"`` key.
+
+.. _`task registration`: https://docs.celeryq.dev/en/stable/userguide/tasks.html
+.. _`task_routes`: https://docs.celeryq.dev/en/stable/userguide/configuration.html#task-routes
+.. _`beat entry fields`: https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html#available-fields
+
 Interval
 ~~~~~~~~
 An interval task is defined with the JSON like::
