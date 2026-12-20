@@ -11,6 +11,7 @@ from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
+from redis.cluster import ClusterNode
 from redis.exceptions import ConnectionError
 
 from redbeat import RedBeatScheduler
@@ -425,7 +426,7 @@ class InheritedClusterOptionsRedBeatCase(AppCase):
         kwargs = redis_cluster.call_args.kwargs
         self.assertEqual(kwargs['max_connections'], 10)
         self.assertTrue(kwargs['decode_responses'])
-        self.assertEqual(kwargs['startup_nodes'], [{"host": "192.168.1.1", "port": 30001}])
+        self.assertEqual(kwargs['startup_nodes'], [ClusterNode("192.168.1.1", 30001)])
 
     def test_no_skip_log_when_options_are_forwarded(self):
         # the "not forwarding" debug log belongs to the redis:// and rediss://
@@ -477,7 +478,11 @@ class ClusterUrlRedBeatCase(AppCase):
             kwargs = redis_cluster.call_args.kwargs
             self.assertTrue(kwargs['decode_responses'])
             for node in kwargs['startup_nodes']:
-                self.assertIsInstance(node['port'], int)
+                self.assertIsInstance(node, ClusterNode)
+            self.assertEqual(
+                [(node.host, node.port) for node in kwargs['startup_nodes']],
+                [("192.168.1.1", 30001), ("192.168.1.2", 30002)],
+            )
 
 
 class SentinelRedBeatCase(AppCase):
