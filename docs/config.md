@@ -43,12 +43,15 @@ Additional SSL options used when using the `rediss` scheme in
 
 ## `redbeat_key_prefix`
 
-A prefix for all keys created by RedBeat, defaults to `'redbeat'`.
+A prefix for all keys created by RedBeat, defaults to `'redbeat:'`.
+Keys are the prefix joined directly to a name, so the defaults give
+`redbeat:<task-name>` and `redbeat::schedule`.
 
 ## `redbeat_lock_key`
 
 Key used to ensure only a single beat instance runs at a time,
-defaults to `'<redbeat_key_prefix>:lock'`.
+defaults to `'<redbeat_key_prefix>:lock'`. A value that does not start
+with the prefix has it prepended.
 
 ## `redbeat_key_expiry_check`
 
@@ -78,7 +81,8 @@ Defaults to five times [`beat_max_loop_interval`][beat_max_loop_interval], so `1
     `beat_max_loop_interval` seconds before the next tick. The time between
     two extensions is therefore that sleep plus however long the tick itself
     took, plus any network or process stall. If the lock expires in that gap,
-    the next extension fails and beat exits with `LockNotOwnedError`.
+    the next extension fails and beat exits; see
+    [High Availability](#high-availability).
     A timeout equal to, or smaller than, the loop interval leaves no room for
     any of that, so beat refuses to start with `ImproperlyConfigured` when the
     lock is enabled. The startup banner reports the margin between the two.
@@ -97,8 +101,20 @@ redbeat_lock_timeout = beat_max_loop_interval + <takeover delay you can tolerate
 
 Keep the margin well above your slowest tick. A deployment with only `15`
 seconds of margin (timeout `45`, loop interval `30`) reported beat exiting
-with `LockNotOwnedError` roughly every 46 minutes, see [issue #230][issue-230]. See
-also [High Availability](design.md#high-availability).
+with `LockNotOwnedError` roughly every 46 minutes, see [issue #230][issue-230].
+
+## High Availability
+
+Redbeat use a lock in redis to prevent multiple node running.
+You can safely start multiple nodes as backup, when the running node fails or
+experience network problems, within `redbeat_lock_timeout` plus
+`beat_max_loop_interval` seconds another node will acquire the lock and start
+running (see [Tuning](#redbeat_lock_timeout)).
+
+When the previous holder resumes, it notices at its next tick that it
+no longer holds the lock, logs an error naming the lock key, and exits with
+status 1. Run beat under systemd, supervisord or similar so it is restarted as
+a backup node.
 
 [broker_url]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_url
 [broker_use_ssl]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_use_ssl
@@ -190,7 +206,7 @@ Some notes about the configuration:
 
 RedBeat's keys are the schedule, not a cache of it. Nothing recreates them:
 an entry whose hash disappears stops running, and RedBeat notices only when
-the entry next comes due, at which point it logs
+beat next loads the entry, at or shortly before its due time, and logs
 
 ```text
 beat: Failed to load redbeat:some-task, removing; its hash is gone, which
