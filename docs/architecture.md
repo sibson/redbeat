@@ -232,6 +232,6 @@ need the same update.
 | `beat: Failed to load %s, removing; …` log line | `RedBeatScheduler.schedule` | `config.md` Redis requirements (quoted) | `'Failed to load'` only |
 | `save()` keeps meta; a fresh entry's `last_run_at` is now | `save()` (`HSETNX`), Celery `ScheduleEntry.__init__` | `tasks.md` Updating tasks | no |
 | Expiry-check modes, eviction-safe policies | `KEY_EXPIRY_CHECK_MODES`, `DEFAULT_KEY_EXPIRY_CHECK`, `_find_evictable_policies` in `checks.py` | `config.md` `redbeat_key_expiry_check`, Redis requirements | code |
-| Broker fallback deprecated since 2.4.2, removed in 2.5.0 | `RedBeatConfig.__init__` warning strings (removal version); `CHANGES.txt` 2.4.2 (deprecation version) | `config.md` `redbeat_redis_url` and `redbeat_redis_options` warnings, Sentinel support | setting names only |
+| Broker fallback deprecated since 2.4.2, removed in the first release after 2027-01-27 | `RedBeatConfig.__init__` warning strings (removal date); `CHANGES.txt` 2.4.2 (deprecation version) | `config.md` `redbeat_redis_url` and `redbeat_redis_options` warnings, Sentinel support | setting names only |
 | Option names RedBeat consumes and never forwards to redis-py | `REDBEAT_INTERNAL_OPTIONS` in `schedulers.py` | `config.md` `redbeat_redis_options` | no |
 | Only interval, crontab and rrule are stored; others raise `TypeError` in `save()`; `nowfun` is dropped | `RedBeatJSONEncoder.default` | `tasks.md` Creating Tasks | no |
