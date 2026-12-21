@@ -2,69 +2,25 @@
 
 ## Environment
 
-- mise is used to pin the Python version (see `.mise.toml`)
-- Install mise: https://mise.jdx.dev/getting-started.html
-- Then install the pinned Python and activate mise in your shell:
+Install [uv](https://astral.sh/uv). It manages the virtualenv, the
+dependencies and the Python version pinned in `.python-version`:
 
-  ```console
-  mise install
-  eval "$(mise activate zsh)"   # or bash/fish; usually in your shell rc
-  ```
-
-## Testing
-
-- uv (https://astral.sh/uv) manages the virtualenv and dependencies. Install
-  it, then use make for setup and running tests:
-
-  ```console
-  make setup
-  make test
-  ```
-
-- Or use uv manually:
-
-  ```console
-  uv sync
-  uv run python -m unittest discover tests
-  ```
+```console
+make setup
+make test
+```
 
 ## Integration tests
 
 `tests/integration/` runs the scheduler paths against a real Redis, a
-Sentinel watching it, and a 3-node Redis Cluster, connecting through
-`get_redis()` from config. Each test class skips unless its variable is set:
-`REDBEAT_TEST_REDIS_URL`, `REDBEAT_TEST_SENTINEL` or
-`REDBEAT_TEST_CLUSTER_NODE`. `make integration` sets all three for the Docker
-servers:
+Sentinel watching it, and a 3-node Redis Cluster in Docker:
 
 ```console
-make integration-up
 make integration
-make integration-down
 ```
 
-The suite flushes the servers it points at: never set those variables to a
-shared Redis.
-
-## Linting
-
-```console
-make lint
-```
-
-## Docs
-
-```console
-make docs
-```
-
-## CI
-
-- `ci.yml`: on push to `main` and on PRs, unit tests across the Python
-  version matrix, the integration suite against Dockerised Redis, and lint
-- `publish.yml`: on every push to `main` or a version tag (or a manual run),
-  publishes to TestPyPI; on a version tag, also publishes to PyPI and creates
-  the GitHub release
+The suite flushes the servers it points at: never point its
+`REDBEAT_TEST_*` variables at a shared Redis.
 
 ## Release
 
@@ -75,7 +31,7 @@ changes, pulls, and runs the tests before tagging.
 - release the current version to PyPI:
 
   ```console
-  make changes-preview   # optional: the CHANGES.txt section it will write
+  make release-preview   # optional: the CHANGES.txt section it will write
   make release
   ```
 
@@ -93,4 +49,4 @@ changes, pulls, and runs the tests before tagging.
   ```
 
 The pushed tag triggers `publish.yml`, which uploads to PyPI and creates the
-GitHub release.
+GitHub release. Every push to `main` also publishes a dev build to TestPyPI.

@@ -1,14 +1,13 @@
 # Architecture
 
+This page covers high level design choices including: invariants a change
+must keep, rules that span modules, and constraints Celery and redis-py
+impose. User-facing behaviour can be found in [Configuration](config.md),
+and [Creating Tasks](tasks.md).
+
 At its core RedBeat uses a Sorted Set to store the schedule as a priority
 queue. Task details are stored within a hash key mapping to the task
 definition and metadata.
-
-This page is for contributors and agents changing RedBeat. It records what no single
-source file shows: invariants a change must keep, rules that span modules,
-and constraints Celery and redis-py impose. Read the source for the rest.
-User-facing behaviour: [Configuration](config.md),
-[Creating Tasks](tasks.md).
 
 ## Invariants
 
@@ -43,14 +42,6 @@ User-facing behaviour: [Configuration](config.md),
 - **Only `setup_schedule` writes the statics set.** It deletes only names
   recorded there, so entries saved through the API survive restarts unless
   they share a `beat_schedule` name.
-- **Importing `redbeat.schedulers` registers the `beat_init` handler**
-  (`@beat_init.connect` at module level). A refactor that moves it must keep
-  it imported by `import redbeat`.
-- **Public surface is wider than `redbeat/__init__.py`.** Users import
-  `redbeat.schedulers.get_redis`, `ensure_conf`, `RedBeatConfig` and
-  `redbeat.schedules.rrule`. `load_definition`, `load_meta`, `rank` and
-  `next(only_update_last_run_at=...)` have no internal callers but are
-  public. Moving code out of `schedulers.py` needs re-exports.
 - **Config and connections are cached on the app** (`app.redbeat_conf`,
   `app.redbeat_redis`, `app.redbeat_sentinel`) and never invalidated; the
   Sentinel branch of `get_redis()` builds its master client from the cached
@@ -213,25 +204,3 @@ Backend choice is in `get_redis()`; user setup is in
 - Pipelines are `MULTI`/`EXEC` on standalone and sentinel clients (redis-py's
   default). On `RedisCluster` they are not transactional, so the hash and
   sorted-set writes of one pipeline can land separately.
-
-## Facts kept in two places
-
-Each fact below lives in code and is restated in a user doc, and no test
-compares the two. When a change breaks a test the Test pins column names,
-update the listed copies too. Restatements on this page are not listed but
-need the same update.
-
-| Fact | Source of truth | Copies | Test pins |
-| --- | --- | --- | --- |
-| Key format and default prefix `'redbeat:'`; lock key gets the prefix prepended | `RedBeatConfig.__init__` (`key_prefix`, `schedule_key`, `statics_key`, `lock_key`), `RedBeatSchedulerEntry.generate_key` | `config.md` (`redbeat_key_prefix`, `redbeat_lock_key`, Redis requirements), `tasks.md` (direct insert, `zadd` recipe, Listing Tasks) | code |
-| Definition JSON shapes, `relative` required | `RedBeatJSONDecoder`, `RedBeatJSONEncoder` in `decoder.py` | `tasks.md` `## Interval`, `## Crontab` | encoded shape only |
-| Metadata JSON shape | `RedBeatJSONEncoder` datetime branch; `meta` dicts in `save()`, `_next_instance()`, `reschedule()` | `tasks.md` `## Metadata` | datetime shape only |
-| Lost lock logs and exits 1 | `tick()`, `close()` in `schedulers.py` | `config.md` High Availability | code |
-| Lock timeout default 5 × `beat_max_loop_interval` (Celery's `DEFAULT_MAX_INTERVAL` is 300); `lock_timeout <= max_interval` raises `ImproperlyConfigured`; standbys retry every `max_interval` | `RedBeatScheduler.__init__`, `acquire_distributed_beat_lock` (`sleep=max_interval`) | `config.md` `redbeat_lock_timeout` (warning, Tuning), High Availability (failover sum) | default and check; not the retry |
-| Per-tick query window: due now, plus one within `max_interval` | `RedBeatScheduler.schedule` (two `zrangebyscore` calls) | `tasks.md` Listing Tasks note, `config.md` Redis requirements | code |
-| `beat: Failed to load %s, removing; …` log line | `RedBeatScheduler.schedule` | `config.md` Redis requirements (quoted) | `'Failed to load'` only |
-| `save()` keeps meta; a fresh entry's `last_run_at` is now | `save()` (`HSETNX`), Celery `ScheduleEntry.__init__` | `tasks.md` Updating tasks | no |
-| Expiry-check modes, eviction-safe policies | `KEY_EXPIRY_CHECK_MODES`, `DEFAULT_KEY_EXPIRY_CHECK`, `_find_evictable_policies` in `checks.py` | `config.md` `redbeat_key_expiry_check`, Redis requirements | code |
-| Broker fallback deprecated since 2.4.2, removed in the first release after 2027-01-27 | `RedBeatConfig.__init__` warning strings (removal date); `CHANGES.txt` 2.4.2 (deprecation version) | `config.md` `redbeat_redis_url` and `redbeat_redis_options` warnings, Sentinel support | setting names only |
-| Option names RedBeat consumes and never forwards to redis-py | `REDBEAT_INTERNAL_OPTIONS` in `schedulers.py` | `config.md` `redbeat_redis_options` | no |
-| Only interval, crontab and rrule are stored; others raise `TypeError` in `save()`; `nowfun` is dropped | `RedBeatJSONEncoder.default` | `tasks.md` Creating Tasks | no |

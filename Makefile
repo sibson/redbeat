@@ -1,4 +1,4 @@
-.PHONY: release release-check bump-version build docs unittests test setup lint clean veryclean clean-venv version changes-preview integration integration-up integration-down
+.PHONY: release release-check bump-version build docs unittests test setup lint clean veryclean clean-venv version release-preview integration integration-test integration-up integration-down
 
 ifeq ($(shell command -v uv 2>/dev/null),)
 $(error uv is required. See https://astral.sh/uv/install.sh)
@@ -45,7 +45,10 @@ integration-up:
 integration-down:
 	docker rm -f redbeat-it-redis redbeat-it-cluster
 
-integration:
+integration: integration-up
+	$(MAKE) integration-test; status=$$?; $(MAKE) integration-down; exit $$status
+
+integration-test:
 	REDBEAT_TEST_REDIS_URL=redis://localhost:6399/0 REDBEAT_TEST_CLUSTER_NODE=localhost:30001 \
 		REDBEAT_TEST_SENTINEL=localhost:26399 \
 		uv run python -m unittest discover -s tests/integration -t .
@@ -72,7 +75,7 @@ ASSEMBLE_CHANGES = awk ' \
 	FNR == 2 { printf "%s", buf } \
 	' $$(ls changes.d/*.txt 2>/dev/null | sort) CHANGES.txt
 
-changes-preview:
+release-preview:
 	@$(ASSEMBLE_CHANGES) | awk 'NR > 2 && /^[0-9]+\.[0-9]+\.[0-9]+ \(/ { exit } { print }'
 
 release: release-check
