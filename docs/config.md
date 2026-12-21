@@ -224,8 +224,9 @@ Redis may drop any key once memory runs short, the schedule included. Use the
 `noeviction` policy, on a Redis instance of RedBeat's own if the shared one
 has to evict. A separate database on the same instance does not help, because
 `maxmemory` and its policy apply to the whole instance. The `volatile-*`
-policies only drop keys carrying an expiry, and the only expiry RedBeat sets is on `redbeat::lock`, which is supposed to expire,
-that is what releases the lock when a beat process dies.
+policies only drop keys carrying an expiry, and the only expiry RedBeat sets
+is on `redbeat::lock`, which is supposed to expire, that is what releases the
+lock when a beat process dies.
 
 At startup RedBeat reads `maxmemory-policy` and reports an evicting one,
 in the log and in the beat banner, under the control of
