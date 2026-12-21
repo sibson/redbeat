@@ -266,8 +266,8 @@ class RedBeatConfig:
             # also log it: DeprecationWarning is silenced by default and beat
             # usually runs as a daemon, so the warning alone would go unseen
             message = (
-                'RedBeat will stop falling back to broker_url in version 2.5.0, '
-                'set redbeat_redis_url explicitly'
+                'RedBeat will stop falling back to broker_url in the first release '
+                'after 2027-01-27, set redbeat_redis_url explicitly'
             )
             warnings.warn(message, DeprecationWarning, stacklevel=2)
             logger.warning(message)
@@ -277,8 +277,8 @@ class RedBeatConfig:
         )
         if not self.is_key_in_conf('redbeat_redis_options') and self.redbeat_redis_options:
             message = (
-                'RedBeat will stop falling back to broker_transport_options in version '
-                '2.5.0, set redbeat_redis_options explicitly'
+                'RedBeat will stop falling back to broker_transport_options in the first '
+                'release after 2027-01-27, set redbeat_redis_options explicitly'
             )
             warnings.warn(message, DeprecationWarning, stacklevel=2)
             logger.warning(message)

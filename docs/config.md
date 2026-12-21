@@ -9,7 +9,7 @@ URL to redis server used to store the schedule, defaults to value of
 
 !!! warning "Deprecated since 2.4.2"
     The fallback to [`broker_url`][broker_url] is deprecated and will be removed in
-    RedBeat 2.5.0; set `redbeat_redis_url` explicitly.
+    the first RedBeat release after 2027-01-27; set `redbeat_redis_url` explicitly.
 
 ## `redbeat_redis_options`
 
@@ -34,7 +34,8 @@ to `-1` retry infinitely.
 
 !!! warning "Deprecated since 2.4.2"
     The fallback to [`broker_transport_options`][broker_transport_options] is deprecated and
-    will be removed in RedBeat 2.5.0; set `redbeat_redis_options` explicitly.
+    will be removed in the first RedBeat release after 2027-01-27; set
+    `redbeat_redis_options` explicitly.
 
 ## `redbeat_redis_use_ssl`
 
@@ -173,7 +174,7 @@ password, username and `db` from the first one; a port defaults to
 `26379`. Settings in `REDBEAT_REDIS_OPTIONS` take precedence over the
 URL. `master_name` is accepted as a synonym for `service_name`.
 
-Until 2.5.0 RedBeat will still fall back to `BROKER_URL` and
+Until the first release after 2027-01-27 RedBeat will still fall back to `BROKER_URL` and
 `BROKER_TRANSPORT_OPTIONS` when the `REDBEAT_*` settings are not
 given, but that fallback is deprecated: `BROKER_TRANSPORT_OPTIONS`
 belongs to the broker and mixes in settings (`visibility_timeout`, ...)
