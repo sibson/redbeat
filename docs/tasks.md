@@ -22,9 +22,29 @@ entry = RedBeatSchedulerEntry('task-name', 'tasks.some_task', interval, args=['a
 entry.save()
 ```
 
+RedBeat stores interval, crontab and `redbeat.schedules.rrule` schedules.
+Any other schedule (`solar`, for one) raises `TypeError` in `save()`, and a
+schedule's `nowfun` is not stored.
+
 Alternatively, you can insert directly into Redis by creating a new hash with
-a key of `<redbeat_key_prefix>:task-name`. It should contain a single key
-`definition` which is a JSON blob with the task details.
+a key of `<redbeat_key_prefix>task-name` (`redbeat:task-name` by default).
+It should contain a single field `definition` which is a JSON blob with the
+task details. Its `name` must be the key without the prefix.
+
+Assuming your `redbeat_key_prefix` config values is set to `'redbeat:'`
+(default) you will also need to insert the new task into the schedule with:
+
+```text
+zadd redbeat::schedule 0 redbeat:task-name
+```
+
+The member is the entry's full key, prefix included. A member with no hash
+behind it is dropped when beat next loads it
+([Redis requirements](config.md#redis-requirements)).
+
+The score is the next time the task should run formatted as a UNIX timestamp.
+Beat uses it only to decide when to look at the entry; see
+[Architecture](architecture.md#due-time-and-score).
 
 [beat_schedule]: http://docs.celeryproject.org/en/4.0/userguide/periodic-tasks.html#beat-entries
 
@@ -89,6 +109,13 @@ It preserves existing runtime metadata, including `last_run_at` and
 Call `save()` after changing `schedule`, `args`, `kwargs`, `options` or
 `enabled`.
 
+Load the entry rather than constructing a new one: a new
+`RedBeatSchedulerEntry` has `last_run_at` set to now, so saving it over an
+existing entry keeps the stored metadata but scores the entry from now. For
+an interval schedule that moves the next run to one full interval from now.
+A new interval or crontab entry likewise first runs at its next occurrence,
+not immediately.
+
 ## Resetting the last run time
 
 `reschedule()` sets `last_run_at` to the current time and updates the entry's
@@ -106,6 +133,35 @@ entry.reschedule(last_run_at=app.now())
 ```
 
 `total_run_count` is kept.
+
+## Metadata
+
+Applications may also want to manipulate the task metadata to have more control over when a task runs.
+The `meta` field of the entry's hash contains a JSON blob as follows:
+
+```json
+{
+    "last_run_at": {
+        "__type__": "datetime",
+        "year": 2015,
+        "month": 12,
+        "day": 29,
+        "hour": 16,
+        "minute": 45,
+        "second": 0,
+        "microsecond": 231,
+        "timezone": "UTC"
+    },
+    "total_run_count": 23
+}
+```
+
+For instance by default `last_run_at` corresponds to when Beat dispatched the task, but depending on queue latency it might not run immediately, but the application could update the metadata with
+the actual run time, allowing intervals to be relative to last execution rather than last dispatch.
+
+Writing `meta` directly does not move the entry's score, so Beat acts on the
+new `last_run_at` only once the old score comes due;
+`reschedule(last_run_at=...)` writes both.
 
 ## Clearing Tasks
 
@@ -187,7 +243,7 @@ An interval task is defined with the JSON like:
     "schedule": {
         "__type__": "interval",
         "every" : 5, # seconds
-        "relative": false, # optional
+        "relative": false, # required
     },
     "args" : [  # optional
         "param1",
@@ -214,7 +270,7 @@ An crontab task is defined with the JSON like:
         "hour" : "*", # optional, defaults to *
         "day_of_week" : "monday", # optional, defaults to *
         "day_of_month" : "*/7", # optional, defaults to *
-        "month_of_year" : "[1-12]", # optional, defaults to *
+        "month_of_year" : "1-12", # optional, defaults to *
     },
     "args" : [  # optional
         "param1",
