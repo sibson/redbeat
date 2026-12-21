@@ -55,6 +55,5 @@ callers ("used by X", "added for the Y flow", "handles the case from issue
 
 # Release Process
 
-Release only through `make release` on `main`; the steps are in `DEVELOP.md`.
-Never pick a minor or major bump yourself: `make bump-version` is the
-maintainer's call.
+Release only through the steps in `DEVELOP.md`. Never pick a minor or major
+bump yourself: `BUMP=` is the maintainer's call.
