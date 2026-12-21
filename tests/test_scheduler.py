@@ -11,6 +11,7 @@ from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
+from redis.cluster import ClusterNode
 from redis.exceptions import ConnectionError
 
 from redbeat import RedBeatScheduler
@@ -88,7 +89,7 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
         self.assertNotIn(later.name, schedule)
 
     def test_stored_entries_are_listable_via_the_schedule_key(self):
-        # the recipe documented in docs/tasks.rst: .schedule is a due-window
+        # the recipe documented in docs/tasks.md: .schedule is a due-window
         # query, walking the sorted set is how you enumerate every entry
         due = self.create_entry(name='due', s=due_now).save()
         later = self.create_entry(name='later', s=self.due_later).save()
@@ -184,6 +185,11 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         self.assertEqual(sleep, self.s.max_interval)
 
+    def assert_sent(self, send_task, entry):
+        args, kwargs = send_task.call_args
+        self.assertEqual(args, (entry.task, entry.args, entry.kwargs))
+        self.assertIs(kwargs['producer'], self.s.producer)
+
     def test_due_next_never_run(self):
         self.create_entry(name='next', s=due_next).save()
 
@@ -211,7 +217,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         with patch.object(self.s, 'send_task') as send_task:
             sleep = self.s.tick()
-            send_task.assert_called_with(e.task, e.args, e.kwargs, **self.s._maybe_due_kwargs)
+            self.assert_sent(send_task, e)
             # would be more correct to
             # self.assertFalse(send_task.called)
 
@@ -226,7 +232,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         with patch.object(self.s, 'send_task') as send_task:
             sleep = self.s.tick()
-            send_task.assert_called_with(e.task, e.args, e.kwargs, **self.s._maybe_due_kwargs)
+            self.assert_sent(send_task, e)
             # would be more correct to
             # self.assertFalse(send_task.called)
 
@@ -252,7 +258,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         with patch.object(self.s, 'send_task') as send_task:
             sleep = self.s.tick()
-            send_task.assert_called_with(e.task, e.args, e.kwargs, **self.s._maybe_due_kwargs)
+            self.assert_sent(send_task, e)
 
         self.assertEqual(sleep, 1.0)
 
@@ -420,7 +426,7 @@ class InheritedClusterOptionsRedBeatCase(AppCase):
         kwargs = redis_cluster.call_args.kwargs
         self.assertEqual(kwargs['max_connections'], 10)
         self.assertTrue(kwargs['decode_responses'])
-        self.assertEqual(kwargs['startup_nodes'], [{"host": "192.168.1.1", "port": 30001}])
+        self.assertEqual(kwargs['startup_nodes'], [ClusterNode("192.168.1.1", 30001)])
 
     def test_no_skip_log_when_options_are_forwarded(self):
         # the "not forwarding" debug log belongs to the redis:// and rediss://
@@ -477,7 +483,11 @@ class ClusterUrlRedBeatCase(AppCase):
             kwargs = redis_cluster.call_args.kwargs
             self.assertTrue(kwargs['decode_responses'])
             for node in kwargs['startup_nodes']:
-                self.assertIsInstance(node['port'], int)
+                self.assertIsInstance(node, ClusterNode)
+            self.assertEqual(
+                [(node.host, node.port) for node in kwargs['startup_nodes']],
+                [("192.168.1.1", 30001), ("192.168.1.2", 30002)],
+            )
 
 
 class SentinelRedBeatCase(AppCase):
@@ -528,6 +538,90 @@ class SentinelRedBeatCase(AppCase):
         redis_client = get_redis(app=self.app)
         client_connection_kwargs = redis_client.connection_pool.connection_kwargs
         assert client_connection_kwargs.get('username') == 'acl-user'
+
+
+class SentinelSchemeAliasRedBeatCase(AppCase):
+    config_dict = {
+        'REDBEAT_KEY_PREFIX': 'rb-tests:',
+        'redbeat_key_prefix': 'rb-tests:',
+    }
+    BROKER_TRANSPORT_OPTIONS = {
+        'sentinels': [('192.168.1.1', 26379), ('192.168.1.2', 26379), ('192.168.1.3', 26379)],
+        'service_name': 'master',
+        'socket_timeout': 0.1,
+    }
+
+    def setup(self):  # celery3
+        self.app.conf.add_defaults(deepcopy(self.config_dict))
+
+    def test_sentinel_scheme_alias(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'sentinel://redis-sentinel:26379/0',
+                'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS,
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        assert 'Sentinel' in str(redis_client.connection_pool)
+
+    def test_redis_plus_sentinel_scheme_alias(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'redis+sentinel://redis-sentinel:26379/0',
+                'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS,
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        assert 'Sentinel' in str(redis_client.connection_pool)
+
+    def sentinel_hosts(self):
+        return [
+            (
+                node.connection_pool.connection_kwargs['host'],
+                node.connection_pool.connection_kwargs['port'],
+            )
+            for node in self.app.redbeat_sentinel.sentinels
+        ]
+
+    def test_celery_native_sentinel_config_reads_hosts_from_url(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'sentinel://:s3cret@h1:26380/2;sentinel://:s3cret@h2',
+                'BROKER_TRANSPORT_OPTIONS': {'master_name': 'mymaster'},
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        assert self.sentinel_hosts() == [('h1', 26380), ('h2', 26379)]
+        assert redis_client.connection_pool.service_name == 'mymaster'
+        connection_kwargs = redis_client.connection_pool.connection_kwargs
+        assert connection_kwargs['password'] == 's3cret'
+        assert connection_kwargs['db'] == 2
+
+    def test_explicit_sentinels_option_overrides_url_hosts(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'sentinel://h1:26379;sentinel://h2:26379',
+                'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS,
+            }
+        )
+        get_redis(app=self.app)
+        assert self.sentinel_hosts() == self.BROKER_TRANSPORT_OPTIONS['sentinels']
+
+    def test_redbeat_redis_options_override_url_credentials(self):
+        self.app.conf.update(
+            {
+                'redbeat_redis_url': 'sentinel://:from-url@h1:26379/2',
+                'redbeat_redis_options': {
+                    'master_name': 'mymaster',
+                    'password': 'from-options',
+                    'db': 5,
+                },
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        connection_kwargs = redis_client.connection_pool.connection_kwargs
+        assert connection_kwargs['password'] == 'from-options'
+        assert connection_kwargs['db'] == 5
 
 
 class SeparateOptionsForSchedulerCase(AppCase):
