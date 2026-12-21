@@ -56,7 +56,7 @@ integration-test:
 docs:
 	uv run --locked --extra docs mkdocs build --strict
 
-BUMP ?= patch
+BUMP ?= stable
 UV_VERSION = uv version --no-sync --no-config
 VERSION := $(shell $(UV_VERSION) --bump $(BUMP) --dry-run --short 2>/dev/null)
 
@@ -92,19 +92,40 @@ release: release-check
 	git push -u origin release/v$(VERSION)
 	gh pr create --base main --head release/v$(VERSION) --title "Release $(VERSION)" \
 		--body "After this merges, run \`make release-tag\` to publish $(VERSION)."
+	gh pr merge --auto --squash release/v$(VERSION)
 
 .PHONY: release-tag
 release-tag:
+	test -z "$$(git status --porcelain)"
 	git fetch --tags origin
 	@sha=$$(git log -1 --format=%H -G'^version = ' origin/main -- pyproject.toml) && \
 	version=$$(git show $$sha:pyproject.toml | awk -F'"' '/^version = / { print $$2; exit }') && \
 	test -n "$$version" && \
+	case "$$version" in *.dev*) \
+		echo "main is at $$version; has the release PR merged?"; exit 1;; \
+	esac && \
 	if git rev-parse -q --verify "refs/tags/v$$version" >/dev/null; then \
-		echo "v$$version is already tagged; has the release PR merged?"; exit 1; \
+		echo "v$$version is already tagged; run make release-dev if main still carries it"; exit 1; \
 	fi && \
 	echo "tagging $$sha as v$$version" && \
 	git tag -a "v$$version" -m "Release $$version" $$sha && \
 	git push origin "v$$version"
+	$(MAKE) release-dev
+
+.PHONY: release-dev
+release-dev:
+	test -z "$$(git status --porcelain)"
+	git fetch origin
+	git switch --detach origin/main
+	! grep '^version = .*dev' pyproject.toml
+	$(UV_VERSION) --bump patch --bump dev=0
+	@version=$$($(UV_VERSION) --short) && \
+	git switch -c "release/v$$version" && \
+	git commit -m "Start $$version" pyproject.toml uv.lock && \
+	git push -u origin "release/v$$version" && \
+	gh pr create --base main --head "release/v$$version" --title "Start $$version" \
+		--body "Returns main to a development version after a release." && \
+	gh pr merge --auto --squash "release/v$$version"
 
 version:
 	@$(UV_VERSION) --short
