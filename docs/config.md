@@ -19,7 +19,9 @@ consumes its own keys from this dict (`retry_period`, `cluster`,
 and passes everything else through to the redis client, so any option
 accepted by redis-py (`password`, `socket_timeout`,
 `credential_provider`, ...) can be given here. Unknown options are
-rejected by redis-py itself.
+rejected by redis-py itself. Sentinel connections are the exception: they use
+only the options listed under [Sentinel support](#sentinel-support) and
+silently ignore the rest.
 
 If not set, RedBeat falls back to [`broker_transport_options`][broker_transport_options].
 Inherited broker options are not forwarded to the redis client on `redis://` and
@@ -28,9 +30,10 @@ keys from them, and the sentinel and cluster backends keep reading the
 options documented below. Set `redbeat_redis_options` explicitly to pass
 connection options through to the client.
 
-If `retry_period` is given, retry the connection for `retry_period`
-seconds. If not set, the retrying mechanism is not triggered. If set
-to `-1` retry infinitely.
+`retry_period` retries a single Redis command for that many seconds after a
+connection error or timeout, or forever if set to `-1`. It does not cover
+pipelines or the lock, which beat uses on every tick. Those get only redis-py's
+own retries. If `retry_period` is not set, RedBeat adds no retries.
 
 !!! warning "Deprecated since 2.4.2"
     The fallback to [`broker_transport_options`][broker_transport_options] is deprecated and
@@ -39,8 +42,8 @@ to `-1` retry infinitely.
 
 ## `redbeat_redis_use_ssl`
 
-Additional SSL options used when using the `rediss` scheme in
-`redbeat_redis_url`, defaults to the values of [`broker_use_ssl`][broker_use_ssl].
+A dict of additional SSL options for `rediss://` and Sentinel connections,
+defaults to the value of [`broker_use_ssl`][broker_use_ssl].
 
 ## `redbeat_key_prefix`
 
@@ -65,7 +68,7 @@ keys, see [requirements](#redis-requirements) below. One of:
 - `'raise'`: Log any finding at `ERROR`, then refuse to start. Also refuses to start
   when the policy cannot be read at all, see [requirements](#redis-requirements) below.
 
-!!! note "New in 2.4.3"
+!!! note "New in 2.5.0"
 
 ## `redbeat_lock_timeout`
 
@@ -94,11 +97,7 @@ active beat loses its lock. The timeout itself bounds your failover window:
 when the active beat dies without releasing the lock, standby instances
 cannot take over until it expires, and they retry acquiring it only once every
 `beat_max_loop_interval` seconds. A larger timeout tolerates slow ticks and
-stalls; a smaller one fails over sooner. A starting point is:
-
-```python
-redbeat_lock_timeout = beat_max_loop_interval + <takeover delay you can tolerate>
-```
+stalls; a smaller one fails over sooner.
 
 Keep the margin well above your slowest tick. A deployment with only `15`
 seconds of margin (timeout `45`, loop interval `30`) reported beat exiting
@@ -155,6 +154,8 @@ Some notes about the configuration:
 - `sentinel_kwargs` is optional and is passed to `redis.Sentinel()`.
   For example, if sentinel has set a password, `sentinel_kwargs` can be
   set to `{'password': 'sentinel_password'}`
+- `username`, `password`, `socket_timeout` and `credential_provider` are passed
+  to the connection. Other redis-py options are ignored.
 
 RedBeat also accepts celery's native sentinel URL, so the broker settings
 can be reused as they are:
@@ -220,9 +221,10 @@ never expire, and the Redis holding them must never evict them.
 
 With `maxmemory` set and a `maxmemory-policy` in the `allkeys-*` family,
 Redis may drop any key once memory runs short, the schedule included. Use the
-`noeviction` policy, or give RedBeat a Redis instance or database of its
-own. The `volatile-*` policies only drop keys carrying an expiry, and the
-only expiry RedBeat sets is on `redbeat::lock`, which is supposed to expire,
+`noeviction` policy, on a Redis instance of RedBeat's own if the shared one
+has to evict. A separate database on the same instance does not help, because
+`maxmemory` and its policy apply to the whole instance. The `volatile-*`
+policies only drop keys carrying an expiry, and the only expiry RedBeat sets is on `redbeat::lock`, which is supposed to expire,
 that is what releases the lock when a beat process dies.
 
 At startup RedBeat reads `maxmemory-policy` and reports an evicting one,

@@ -1,7 +1,7 @@
 # Creating Tasks
 
 You can use Celery's usual way to define static tasks or you can insert tasks
-directly into Redis. The config options is called [`beat_schedule`][beat_schedule], e.g.:
+directly into Redis. The config option is called [`beat_schedule`][beat_schedule], e.g.:
 
 ```python
 app.conf.beat_schedule = {
@@ -13,12 +13,15 @@ app.conf.beat_schedule = {
 }
 ```
 
-The easiest way to insert tasks from Python is it use `RedBeatSchedulerEntry()`:
+The easiest way to insert tasks from Python is to use `RedBeatSchedulerEntry()`,
+where `app` is your Celery application:
 
 ```python
+from celery.schedules import schedule
 from redbeat import RedBeatSchedulerEntry
-interval = celery.schedules.schedule(run_every=60)  # seconds
-entry = RedBeatSchedulerEntry('task-name', 'tasks.some_task', interval, args=['arg1', 2])
+
+interval = schedule(run_every=60)  # seconds
+entry = RedBeatSchedulerEntry('task-name', 'tasks.some_task', interval, args=['arg1', 2], app=app)
 entry.save()
 ```
 
@@ -45,6 +48,10 @@ behind it is dropped when beat next loads it
 The score is the next time the task should run formatted as a UNIX timestamp.
 Beat uses it only to decide when to look at the entry; see
 [Architecture](architecture.md#due-time-and-score).
+
+A task inserted this way has no `last_run_at`, so Beat runs it as soon as it
+looks at the entry, then follows the schedule. To wait for the first occurrence
+instead, create the entry from Python.
 
 [beat_schedule]: http://docs.celeryproject.org/en/4.0/userguide/periodic-tasks.html#beat-entries
 
@@ -222,7 +229,7 @@ Set the queue on the entry itself with `options` (see [beat entry fields][beat-e
 
 ```python
 entry = RedBeatSchedulerEntry('task-name', 'proj.tasks.some_task', interval,
-                              options={'queue': 'my_queue'})
+                              options={'queue': 'my_queue'}, app=app)
 entry.save()
 ```
 
@@ -234,51 +241,47 @@ A JSON definition takes the same `"options"` key.
 
 ## Interval
 
-An interval task is defined with the JSON like:
+An interval task is defined with JSON like:
 
-```text
+```json
 {
-    "name" : "interval example",
-    "task" : "tasks.every_5_seconds",
+    "name": "interval example",
+    "task": "tasks.every_5_seconds",
     "schedule": {
         "__type__": "interval",
-        "every" : 5, # seconds
-        "relative": false, # required
+        "every": 5,
+        "relative": false
     },
-    "args" : [  # optional
-        "param1",
-        "param2"
-    ],
-    "kwargs" : {  # optional
-        "max_targets" : 100
-    },
-    "enabled" : true,  # optional
+    "args": ["param1", "param2"],
+    "kwargs": {"max_targets": 100},
+    "enabled": true
 }
 ```
+
+`every` is in seconds, and `relative` is required. `args`, `kwargs` and
+`enabled` are optional.
 
 ## Crontab
 
-An crontab task is defined with the JSON like:
+A crontab task is defined with JSON like:
 
-```text
+```json
 {
-    "name" : "crontab example",
-    "task" : "tasks.daily",
+    "name": "crontab example",
+    "task": "tasks.daily",
     "schedule": {
         "__type__": "crontab",
-        "minute" : "5", # optional, defaults to *
-        "hour" : "*", # optional, defaults to *
-        "day_of_week" : "monday", # optional, defaults to *
-        "day_of_month" : "*/7", # optional, defaults to *
-        "month_of_year" : "1-12", # optional, defaults to *
+        "minute": "5",
+        "hour": "*",
+        "day_of_week": "monday",
+        "day_of_month": "*/7",
+        "month_of_year": "1-12"
     },
-    "args" : [  # optional
-        "param1",
-        "param2"
-    ],
-    "kwargs" : {  # optional
-        "max_targets" : 100
-    },
-    "enabled" : true,  # optional
+    "args": ["param1", "param2"],
+    "kwargs": {"max_targets": 100},
+    "enabled": true
 }
 ```
+
+Each schedule field is optional and defaults to `*`. `args`, `kwargs` and
+`enabled` are optional.
