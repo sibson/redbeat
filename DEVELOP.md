@@ -49,4 +49,4 @@ changes, pulls, and runs the tests before tagging.
   ```
 
 The pushed tag triggers `publish.yml`, which uploads to PyPI and creates the
-GitHub release. Every push to `main` also publishes a dev build to TestPyPI.
+GitHub release.

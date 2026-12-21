@@ -12,8 +12,9 @@ Two harness conventions in `tests/basecase.py`:
 
 - Subclasses override `setup()`, not `setUp()` -- `AppCase.setUp` builds the
   celery test app and then calls `self.setup()`. A `RedBeatCase` subclass
-  whose `setup()` skips `super().setup()` fails silently: no `FakeRedis` is
-  installed, and `get_redis()` builds a real client from config.
+  whose `setup()` skips `super().setup()` gets no `FakeRedis`: `get_redis()`
+  builds a real client from config and raises `ValueError` on the test app's
+  `memory://` broker URL.
 - Test classes take a lowercase `test_` prefix (`test_RedBeatEntry`), an old
   celery convention. It is style only: unittest collects any `TestCase`
   subclass.
