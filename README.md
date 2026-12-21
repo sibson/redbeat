@@ -85,13 +85,6 @@ uv sync
 uv run python -m unittest discover tests
 ```
 
-Optional: if you use mise to manage Python, it will read `.mise.toml` and install the pinned Python version. After that, still use make for tasks:
-
-```console
-mise install
-make setup && make test
-```
-
 You can also quickly fire up a sample Beat instance with:
 
 ```console

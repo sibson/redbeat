@@ -63,7 +63,7 @@ jobs:
         run: make integration-up
 
       - name: Run integration tests
-        run: make integration
+        run: make integration-test
 
   lint:
     name: Lint

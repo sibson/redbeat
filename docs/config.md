@@ -78,15 +78,15 @@ Defaults to five times [`beat_max_loop_interval`][beat_max_loop_interval], so `1
     `redbeat_lock_timeout` must be comfortably greater than
     [`beat_max_loop_interval`][beat_max_loop_interval].
 
-    Beat extends the lock at the start of every tick, then sleeps for up to
-    `beat_max_loop_interval` seconds before the next tick. The time between
-    two extensions is therefore that sleep plus however long the tick itself
-    took, plus any network or process stall. If the lock expires in that gap,
-    the next extension fails and beat exits; see
-    [High Availability](#high-availability).
-    A timeout equal to, or smaller than, the loop interval leaves no room for
-    any of that, so beat refuses to start with `ImproperlyConfigured` when the
-    lock is enabled. The startup banner reports the margin between the two.
+Beat extends the lock at the start of every tick, then sleeps for up to
+`beat_max_loop_interval` seconds before the next tick. The time between
+two extensions is therefore that sleep plus however long the tick itself
+took, plus any network or process stall. If the lock expires in that gap,
+the next extension fails and beat exits; see
+[High Availability](#high-availability).
+A timeout equal to, or smaller than, the loop interval leaves no room for
+any of that, so beat refuses to start with `ImproperlyConfigured` when the
+lock is enabled. The startup banner reports the margin between the two.
 
 **Tuning.** The difference between `redbeat_lock_timeout` and
 `beat_max_loop_interval` is your margin: how late a tick can run before the
