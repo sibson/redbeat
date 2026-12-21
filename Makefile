@@ -1,4 +1,4 @@
-.PHONY: release release-check bump-version build docs unittests test setup lint clean veryclean clean-venv version release-preview integration integration-test integration-up integration-down
+.PHONY: build docs unittests test setup lint clean veryclean clean-venv version integration integration-test integration-up integration-down
 
 ifeq ($(shell command -v uv 2>/dev/null),)
 $(error uv is required. See https://astral.sh/uv/install.sh)
@@ -56,65 +56,58 @@ integration-test:
 docs:
 	uv run --locked --extra docs mkdocs build --strict
 
-# VERSION/NEXT_VERSION are computed once, at parse time, from pyproject.toml
-# via `uv version` -- the version lives there now, not in git tags. Use
-# `make bump-version BUMP=minor|major` first for a minor/major release,
-# since deciding to bump those is a human call, not something to infer.
-VERSION := $(shell uv version --bump stable --dry-run --short --no-sync 2>/dev/null)
-NEXT_VERSION := $(shell uv version --bump patch --bump dev=0 --dry-run --short --no-sync 2>/dev/null)
+BUMP ?= patch
+UV_VERSION = uv version --no-sync --no-config
+VERSION := $(shell $(UV_VERSION) --bump $(BUMP) --dry-run --short 2>/dev/null)
 
-ASSEMBLE_CHANGES = awk ' \
-	FILENAME != "CHANGES.txt" { \
-		if (NF == 0) next; \
-		sub(/^[ \t]+/, ""); \
-		if (FILENAME != cur) { cur = FILENAME; sub(/^- /, ""); buf = buf "  - " $$0 "\n" } \
-		else buf = buf "    " $$0 "\n"; \
-		next \
-	} \
-	{ print } \
-	FNR == 2 { printf "%s", buf } \
-	' $$(ls changes.d/*.txt 2>/dev/null | sort) CHANGES.txt
+RELEASE_NOTES = awk ' \
+	NF == 0 { next } \
+	{ sub(/^[ \t]+/, "") } \
+	FILENAME != cur { cur = FILENAME; sub(/^- /, ""); print "  - " $$0; next } \
+	{ print "    " $$0 } \
+	' $(sort $(wildcard changes.d/*.txt)) /dev/null
 
+.PHONY: release-preview
 release-preview:
-	@$(ASSEMBLE_CHANGES) | awk 'NR > 2 && /^[0-9]+\.[0-9]+\.[0-9]+ \(/ { exit } { print }'
+	@$(RELEASE_NOTES)
 
-release: release-check
-	@echo "releasing $(VERSION)"
-	uv version --bump stable --no-sync
-	$(ASSEMBLE_CHANGES) > CHANGES.txt.new
-	mv CHANGES.txt.new CHANGES.txt
-	git rm -q --ignore-unmatch 'changes.d/*.txt'
-	sed -i '' -e "1s/.*/$(VERSION) ($(shell date '+%Y-%m-%d'))/" CHANGES.txt
-	git add pyproject.toml uv.lock CHANGES.txt
-	git commit -m"prepare for release of $(VERSION)"
-	git tag -a v$(VERSION) -m"release version $(VERSION)"
-	git push --tags
-	uv version --bump patch --bump dev=0 --no-sync
-	printf "%s\n%s\n%s\n" "$(NEXT_VERSION) (unreleased)" "---------------------" "$$(cat CHANGES.txt)" > CHANGES.txt
-	git add pyproject.toml uv.lock CHANGES.txt
-	git commit -m"bump CHANGES.txt to $(NEXT_VERSION) for post-release development"
-	git push
-
+.PHONY: release-check
 release-check:
-	# ensure on main branch
-	test "`git rev-parse --abbrev-ref HEAD`" = "main"
-	# ensure latest code
-	git pull
-	# ensure no local changes
-	test -z "`git status --porcelain`"
-	$(MAKE) test
+	test -n "$(VERSION)"
+	test "$$(git rev-parse --abbrev-ref HEAD)" = "main"
+	test -z "$$(git status --porcelain)"
+	git fetch --tags origin
+	test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)"
+	test -n "$$($(RELEASE_NOTES))"
 
-# Force the next release to be a minor/major bump instead of the patch bump
-# `release` does on its own. Run this, commit and push, then `make release`.
-bump-version:
-	@test -n "$(BUMP)" || (echo "usage: make bump-version BUMP=minor|major" && exit 1)
-	uv version --bump $(BUMP) --bump dev=0 --no-sync
-	git add pyproject.toml uv.lock
-	git commit -m"target next $(BUMP) release, $$(uv version --short --no-sync)"
-	git push
+.PHONY: release
+release: release-check
+	git switch -c release/v$(VERSION)
+	$(UV_VERSION) --bump $(BUMP)
+	{ echo '$(VERSION) ($(shell date +%Y-%m-%d))'; echo '---------------------'; $(RELEASE_NOTES); cat CHANGES.txt; } > CHANGES.txt.new
+	mv CHANGES.txt.new CHANGES.txt
+	git rm -q 'changes.d/*.txt'
+	git add pyproject.toml uv.lock CHANGES.txt
+	git commit -m "Release $(VERSION)"
+	git push -u origin release/v$(VERSION)
+	gh pr create --base main --head release/v$(VERSION) --title "Release $(VERSION)" \
+		--body "After this merges, run \`make release-tag\` to publish $(VERSION)."
+
+.PHONY: release-tag
+release-tag:
+	git fetch --tags origin
+	@sha=$$(git log -1 --format=%H -G'^version = ' origin/main -- pyproject.toml) && \
+	version=$$(git show $$sha:pyproject.toml | awk -F'"' '/^version = / { print $$2; exit }') && \
+	test -n "$$version" && \
+	if git rev-parse -q --verify "refs/tags/v$$version" >/dev/null; then \
+		echo "v$$version is already tagged; has the release PR merged?"; exit 1; \
+	fi && \
+	echo "tagging $$sha as v$$version" && \
+	git tag -a "v$$version" -m "Release $$version" $$sha && \
+	git push origin "v$$version"
 
 version:
-	@uv version --short --no-sync
+	@$(UV_VERSION) --short
 
 clean:
 	rm -f dist/*

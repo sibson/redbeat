@@ -1,0 +1,3 @@
+doc, document how to list every stored entry, and note that
+`RedBeatScheduler.schedule` is a due-window query rather than the whole
+schedule, fixes #155
