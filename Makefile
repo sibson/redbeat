@@ -65,7 +65,7 @@ RELEASE_NOTES = awk ' \
 	{ sub(/^[ \t]+/, "") } \
 	FILENAME != cur { cur = FILENAME; sub(/^- /, ""); print "  - " $$0; next } \
 	{ print "    " $$0 } \
-	' $(sort $(wildcard changes.d/*.txt)) /dev/null
+	' changes.d/*.txt
 
 .PHONY: release-preview
 release-preview:
