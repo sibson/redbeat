@@ -22,31 +22,19 @@ make integration
 The suite flushes the servers it points at: never point its
 `REDBEAT_TEST_*` variables at a shared Redis.
 
-## Release
+## Preparing a Release
 
-The version is a committed field in `pyproject.toml`, managed with
-`uv version`. `make release` refuses to run off `main` or with local
-changes, pulls, and runs the tests before tagging.
+From an up-to-date, clean `main`:
 
-- release the current version to PyPI:
+1. `make release` for the version `main` is heading to, or
+   `make release BUMP=minor` or `BUMP=major` for a larger one. It opens a pull
+   request with two commits. The first sets the version in `pyproject.toml`
+   and folds `changes.d/` into `CHANGES.txt` (preview with
+   `make release-preview`); the second moves on to the next `.dev0`. The pull
+   request lands as a merge commit once CI passes. Do not squash it: the first
+   commit is the one that gets tagged.
+1. `make release-tag` after that merge. It tags the release commit, and the
+   tag makes `publish.yml` upload to PyPI and create the GitHub release.
 
-  ```console
-  make release-preview   # optional: the CHANGES.txt section it will write
-  make release
-  ```
-
-  This folds the `changes.d/` fragments into `CHANGES.txt`, strips the
-  `.devN` suffix, tags and pushes, then bumps `pyproject.toml` to the next
-  patch `.dev0`.
-
-- for a minor/major release, bump the version first -- this is the one
-  deliberate human decision in the process. `bump-version` commits and
-  pushes:
-
-  ```console
-  make bump-version BUMP=minor   # or BUMP=major
-  make release
-  ```
-
-The pushed tag triggers `publish.yml`, which uploads to PyPI and creates the
-GitHub release.
+Between releases `main` carries `X.Y.Z.dev0`, where `X.Y.Z` is the lowest
+version the next release can have.
