@@ -283,8 +283,11 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
     def test_lock_acquisition_failed_during_startup(self):
         self.s.lock_key = 'lock-key'
         self.s.lock = None
-        with self.assertRaises(AttributeError):
-            self.s.tick()
+        with self.assertLogs('celery.beat', level='ERROR'):
+            with self.assertRaises(SystemExit) as exit:
+                self.s.tick()
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(self.s.exit_code, 1)
 
 
 class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
@@ -959,6 +962,21 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
         self.assertEqual(exit.exception.code, 1)
         self.assertEqual(1, len(logs.output))
         self.assertTrue(logs.output[0].startswith('ERROR:'))
+        self.assertIsNone(logs.records[0].exc_info)
+
+    def test_beat_service_exits_non_zero_when_the_lock_was_not_acquired_at_startup(self):
+        # celery swallows what beat_init receivers raise, so beat starts without the lock
+        service = Service(app=self.app)
+        service.__dict__['scheduler'] = self.s
+
+        with patch('redis.lock.Lock.acquire', side_effect=ConnectionError('closed')):
+            with self.assertLogs('celery.beat', level='ERROR') as logs:
+                with self.assertRaises(SystemExit) as exit:
+                    service.start()
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(1, len(logs.output))
+        self.assertIn(self.s.lock_key, logs.output[0])
         self.assertIsNone(logs.records[0].exc_info)
 
 
