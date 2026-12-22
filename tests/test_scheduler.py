@@ -521,9 +521,9 @@ class SentinelRedBeatCase(AppCase):
             config[options] = self.BROKER_TRANSPORT_OPTIONS
             self.app.conf.clear()
             self.app.conf.update(config)
-            self.app.redbeat_redis = None
             redis_client = get_redis(app=self.app)
             assert 'Sentinel' in str(redis_client.connection_pool)
+            del self.app.redbeat_conf, self.app.redbeat_redis
 
     def test_sentinel_client_is_reused(self):
         self.app.conf.update({'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS})

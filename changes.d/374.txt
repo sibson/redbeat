@@ -1,3 +1,4 @@
 bugfix, with Sentinel the master client is created once and reused.
 `get_redis()` built a new client and connection pool on every call, so beat
-opened a new connection to the master for nearly every command it sent
+opened a new connection to the master for nearly every command it sent,
+fixes #374
