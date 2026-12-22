@@ -187,7 +187,9 @@ sequenceDiagram
 ```
 
 Celery logs and swallows exceptions raised by `beat_init` receivers, so
-`scheduler.lock` can still be `None` when ticking starts.
+`scheduler.lock` can still be `None` when ticking starts. The first tick
+then logs an error and exits 1 the same way the lost-lock path does, so a
+beat never schedules without the lock.
 
 ## Connections
 

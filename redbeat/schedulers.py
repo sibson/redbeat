@@ -667,6 +667,15 @@ class RedBeatScheduler(Scheduler):
 
     def tick(self, min=min, **kwargs):
         if self.lock_key:
+            if self.lock is None:
+                logger.error(
+                    'beat: Lock %s was not acquired at startup; exiting. Check the earlier '
+                    'errors for the cause and restart this beat',
+                    self.lock_key,
+                )
+                self.exit_code = 1
+                raise SystemExit(self.exit_code)
+
             logger.debug('beat: Extending lock...')
             try:
                 self.lock.extend(int(self.lock_timeout), replace_ttl=True)
