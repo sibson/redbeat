@@ -1,0 +1,3 @@
+doc, document that RedBeat supports both Redis and Valkey servers, with
+intent to maintain both absent major upstream behaviour changes, and
+that redis-py is the only supported client library, #301
