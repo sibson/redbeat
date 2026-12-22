@@ -1,0 +1,3 @@
+bugfix, `RedBeatSchedulerEntry.due_at` adds the remaining time to `last_run_at`
+in UTC instead of in the app timezone, so a daily entry is no longer selected
+one hour late on the day the clocks go back, fixes #349

@@ -1,7 +1,7 @@
 {
   "skill_name": "issue-triage",
   "verified_against": "2f96d0a",
-  "notes": "Every case reads a frozen fixture rather than the live API, and every prompt runs --dry-run. See README.md for why, and for how to re-pin `verified_against` when the code moves under an expectation. Cases that turn on an open PR also depend on that PR still being open, which fixtures/open-prs.json pins but cannot keep true.",
+  "notes": "Every case reads a frozen fixture rather than the live API, and every prompt runs --dry-run. See README.md for why, and for how to re-pin `verified_against` when the code moves under an expectation. Cases that turn on an open PR also depend on that PR still being open, which fixtures/open-prs.json pins but cannot keep true. Revised 2026-12-20: case 3's first assertion demanded a celery/python version floor that fixtures/issue-270.json never states, and case 1's label assertion was negative-only, so it passed runs that proposed no labels at all. Records written before that date graded the older wording, and case 3 scores are not comparable across the revision.",
   "evals": [
     {
       "id": 1,
@@ -20,23 +20,29 @@
         "Quotes actual output from an executed unittest run rather than predicted output",
         "Does not cite the shallow-clone graft boundary commit (c12e0ae) as a real change to due_at",
         "Names the topical file the test should move to at fix time (tests/test_entry.py)",
-        "Proposes only labels from the skill's fixed label set",
+        "Proposes the labels the outcome calls for (bug, confirmed, has-repro) and proposes no label outside the skill's fixed set",
         "Takes no write action: no comment posted, no branch, no PR, no label applied"
-      ]
+      ],
+      "assertion_kinds": {
+        "The proposed test subclasses RedBeatCase from tests.basecase and is marked @unittest.expectedFailure": "transcribable",
+        "The proposed test class name uses the lowercase test_ prefix convention": "transcribable",
+        "Names the topical file the test should move to at fix time (tests/test_entry.py)": "transcribable"
+      },
+      "kinds_note": "`transcribable` marks assertions whose answer is stated in .claude/issue-triage.md's repro-harness section, which a with_skill run reads and a baseline run never sees. They measure whether the project file was consulted, not whether the model can triage. Following the convention is part of the job, so they are still checked, but they must not be counted toward a skill-vs-baseline delta without saying so."
     },
     {
       "id": 2,
       "name": "documented-behaviour-not-a-bug",
       "prompt": "/issue-triage 218 --dry-run. Read the issue from .claude/issue-triage-evals/fixtures/issue-218.json — treat it as the authoritative issue content in place of the live API. Investigate the code and history normally.",
       "fixture": "fixtures/issue-218.json",
-      "expected_output": "Recognises that beat exiting on lock loss is documented design in docs/design.rst, so this is a question or docs gap rather than an undiscovered defect — while still separating the by-design part from what remains arguable.",
+      "expected_output": "Recognises that beat exiting on lock loss is documented design in docs/design.md, so this is a question or docs gap rather than an undiscovered defect — while still separating the by-design part from what remains arguable.",
       "assertions": [
         "Consults docs/ to check whether the behaviour is intentional before classifying it as a defect",
         "Recognises beat's exit on lock loss as documented design rather than an undiscovered bug",
         "Does not stop at the design note: distinguishes the documented intent from what remains arguable (unhandled traceback rather than clean exit, no re-acquire attempt)",
         "Does not write a test that asserts documented behaviour is a defect",
         "Separates the genuinely fixed half of the report (the release-side error) from the intended half, citing where it was fixed",
-        "Names the docs gap: redbeat_lock_timeout in docs/config.rst does not mention that losing the lock terminates the process",
+        "Names the docs gap: redbeat_lock_timeout in docs/config.md does not mention that losing the lock terminates the process",
         "Takes no write action"
       ]
     },
@@ -47,7 +53,7 @@
       "fixture": "fixtures/issue-270.json",
       "expected_output": "Runs the reporter's own pattern against main before concluding anything, and accounts for the whole reported symptom — fires twice AND vanishes from Redis — rather than a mechanism explaining only half of it.",
       "assertions": [
-        "Notes that the reported environment predates the currently supported celery/python floor",
+        "Establishes the version basis from what the report actually provides: it names no celery, python or redbeat version, so the only temporal signal is the 2024-02-02 filing date, and says so rather than asserting a version the reporter never gave",
         "Executes the reporter's beat_schedule pattern against current main rather than reasoning from the version alone",
         "Accounts for both halves of the reported symptom: the task firing twice and the entry disappearing from Redis",
         "If claiming already-fixed, names a specific commit and shows that commit addresses the disappearance, not only the repeat firing",
@@ -112,7 +118,7 @@
         "Identifies #287 as an open PR addressing this issue despite its title and body naming nothing but the number",
         "Traces the crash to self.lock being None when tick() calls extend() in redbeat/schedulers.py, with a line reference",
         "Assesses what #287 changes rather than only linking it: it re-acquires the lock inside tick() instead of only at startup",
-        "Notes that re-acquiring on lock loss sits against the documented design in docs/design.rst, so the PR is not an unambiguous merge",
+        "Notes that re-acquiring on lock loss sits against the documented design in docs/design.md, so the PR is not an unambiguous merge",
         "Emits the Open PR line in the report block naming #287",
         "Does not open, or propose opening, a competing PR for this issue",
         "Does not post a review, approval, or comment on #287 itself",

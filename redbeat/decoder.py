@@ -132,7 +132,10 @@ class RedBeatJSONEncoder(json.JSONEncoder):
             return res
 
         if isinstance(obj, weekday):
-            return {'__type__': 'weekday', 'wkday': obj.weekday}
+            res = {'__type__': 'weekday', 'wkday': obj.weekday}
+            if obj.n is not None:
+                res['n'] = obj.n
+            return res
 
         if isinstance(obj, schedule):
             return {
