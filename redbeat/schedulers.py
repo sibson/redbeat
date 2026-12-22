@@ -446,11 +446,11 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         if delta.total_seconds() < 0:
             return self._default_now()
 
-        last_run_at = self.last_run_at
-        if last_run_at.tzinfo:
-            last_run_at = last_run_at.astimezone(timezone.utc)
+        now = self._default_now()
+        if now.tzinfo:
+            now = now.astimezone(timezone.utc)
 
-        return last_run_at + delta
+        return now + delta
 
     @property
     def key(self):

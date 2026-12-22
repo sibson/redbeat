@@ -140,15 +140,20 @@ class test_RedBeatEntry(RedBeatCase):
         self.assertLess(due_at, after)
 
     def test_due_at(self):
-        entry = self.create_entry()
+        now = datetime(2021, 9, 1, 0, 0, 20, tzinfo=timezone.utc)
+        last_run_at = datetime(2021, 9, 1, 0, 0, 0, tzinfo=timezone.utc)
+        s = schedule(run_every=60, nowfun=lambda: now)
+        entry = self.create_entry(s=s, last_run_at=last_run_at)
 
-        now = entry._default_now()
+        self.assertEqual(entry.due_at, now + timedelta(seconds=40))
 
-        entry.last_run_at = now
-        due_at = entry.due_at
+    def test_due_at_remaining_estimate_from_now(self):
+        now = datetime(2021, 9, 1, 0, 45, 0, tzinfo=timezone.utc)
+        last_run_at = datetime(2021, 9, 1, 0, 0, 0, tzinfo=timezone.utc)
+        s = schedule(run_every=3600, nowfun=lambda: now)
+        entry = self.create_entry(s=s, last_run_at=last_run_at)
 
-        self.assertLess(now, due_at)
-        self.assertLess(due_at, now + entry.schedule.run_every)
+        self.assertEqual(entry.due_at, datetime(2021, 9, 1, 1, 0, 0, tzinfo=timezone.utc))
 
     def test_due_at_overdue(self):
         last_run_at = self.app.now() - timedelta(hours=10)
