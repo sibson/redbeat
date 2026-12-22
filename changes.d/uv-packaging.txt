@@ -1,0 +1,4 @@
+build, migrate packaging from setuptools/pbr to hatchling with a
+committed version in pyproject.toml, and dev tooling from pip to uv.
+The version is now bumped by `make release`
+instead of derived from git tags

@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "celery-redbeat"
 version = "2.5.0.dev0"
 description = "A Celery Beat Scheduler using Redis for persistent storage"
-readme = "README.rst"
+readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -34,6 +34,12 @@ dependencies = [
     "tenacity",
 ]
 
+[project.optional-dependencies]
+docs = [
+    "mkdocs>=1.6,<2",
+    "mkdocs-material",
+]
+
 [project.urls]
 Homepage = "https://github.com/sibson/redbeat"
 
@@ -45,7 +51,7 @@ dev = [
     "flake8-black",
     "flake8-isort",
     "fakeredis[lua]>=2.27.0",
-    "sphinx",
+    "celery-redbeat[docs]",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -56,10 +62,11 @@ include = [
     "redbeat",
     "tests",
     "docs",
-    "*.rst",
+    "/*.md",
     "*.txt",
     "exampleconf.py",
     "LICENSE",
+    "mkdocs.yml",
     "pyproject.toml",
 ]
 

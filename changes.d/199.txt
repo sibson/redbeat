@@ -1,0 +1,5 @@
+feature, accept celery's native sentinel URL in `redbeat_redis_url`:
+`sentinel://h1:26379;sentinel://h2:26379` (or `redis+sentinel://`) with
+`master_name` in the options, as celery's broker takes it. Sentinel hosts
+come from the URL when no `sentinels` option is set, and `master_name` is a
+synonym for `service_name`, fixes #199
