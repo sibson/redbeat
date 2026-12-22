@@ -56,64 +56,20 @@ integration-test:
 docs:
 	uv run --locked --extra docs mkdocs build --strict
 
-BUMP ?= stable
-UV_VERSION = uv version --no-sync
-VERSION := $(shell $(UV_VERSION) --bump $(BUMP) --dry-run --short 2>/dev/null)
-
-RELEASE_NOTES = awk ' \
-	NF == 0 { next } \
-	{ sub(/^[ \t]+/, "") } \
-	FILENAME != cur { cur = FILENAME; sub(/^- /, ""); print "  - " $$0; next } \
-	{ print "    " $$0 } \
-	' changes.d/*.txt
-
 .PHONY: release-preview
 release-preview:
-	@$(RELEASE_NOTES)
-
-.PHONY: release-check
-release-check:
-	test -n "$(VERSION)"
-	test "$$(git rev-parse --abbrev-ref HEAD)" = "main"
-	test -z "$$(git status --porcelain)"
-	git fetch --tags origin
-	test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)"
-	test -n "$$($(RELEASE_NOTES))"
+	@scripts/release-notes.sh
 
 .PHONY: release
-release: release-check
-	git switch -c release/v$(VERSION)
-	$(UV_VERSION) --bump $(BUMP)
-	{ echo '$(VERSION) ($(shell date +%Y-%m-%d))'; echo '---------------------'; $(RELEASE_NOTES); cat CHANGES.txt; } > CHANGES.txt.new
-	mv CHANGES.txt.new CHANGES.txt
-	git rm -q 'changes.d/*.txt'
-	git add pyproject.toml uv.lock CHANGES.txt
-	git commit -m "Release $(VERSION)"
-	$(UV_VERSION) --bump patch --bump dev=0
-	git commit -m "Start $$($(UV_VERSION) --short)" pyproject.toml uv.lock
-	git push -u origin release/v$(VERSION)
-	gh pr create --base main --head release/v$(VERSION) --title "Release $(VERSION)" \
-		--body "After this merges, run \`make release-tag\` to publish $(VERSION)."
-	gh pr merge --auto --merge release/v$(VERSION)
+release:
+	scripts/release.sh $(BUMP)
 
 .PHONY: release-tag
 release-tag:
-	git fetch --tags origin
-	@sha=$$(git log -1 --no-merges --format=%H --grep='^Release [0-9.]*$$' origin/main) && \
-	if test -z "$$sha"; then \
-		echo "no release commit on main; has the release PR merged, without a squash?"; exit 1; \
-	fi && \
-	version=$$(git show $$sha:pyproject.toml | awk -F'"' '/^version = / { print $$2; exit }') && \
-	test -n "$$version" && \
-	if git rev-parse -q --verify "refs/tags/v$$version" >/dev/null; then \
-		echo "v$$version is already tagged; has the release PR merged, without a squash?"; exit 1; \
-	fi && \
-	echo "tagging $$sha as v$$version" && \
-	git tag -a "v$$version" -m "Release $$version" $$sha && \
-	git push origin "v$$version"
+	scripts/release-tag.sh
 
 version:
-	@$(UV_VERSION) --short
+	@uv version --no-sync --short
 
 clean:
 	rm -f dist/*
