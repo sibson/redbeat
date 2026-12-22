@@ -597,6 +597,23 @@ class SentinelSchemeAliasRedBeatCase(AppCase):
         assert connection_kwargs['password'] == 's3cret'
         assert connection_kwargs['db'] == 2
 
+    def test_info_masks_the_password_of_every_sentinel(self):
+        for url, shown in [
+            (
+                'sentinel://:s3cret@h1:26380/2;sentinel://user:s3cret@h2:26379',
+                'sentinel://:**@h1:26380/2;sentinel://user:**@h2:26379/',
+            ),
+            (
+                'redis+sentinel://:s3cret@h1:26380/2; :s3cret@h2:26379/2',
+                'redis+sentinel://:**@h1:26380/2;redis+sentinel://:**@h2:26379/2',
+            ),
+        ]:
+            with self.subTest(url=url):
+                self.app.redbeat_conf = Mock(redis_url=url)
+                scheduler = Mock(app=self.app, lock_key=None, key_expiry_findings=[])
+                info = RedBeatScheduler.info.fget(scheduler)
+                self.assertEqual(info.strip(), '. redis -> ' + shown)
+
     def test_explicit_sentinels_option_overrides_url_hosts(self):
         self.app.conf.update(
             {
