@@ -128,6 +128,17 @@ def _sentinel_options_from_url(url):
     return options
 
 
+def _sanitize_redis_url(url):
+    if not url.startswith(CELERY_SENTINEL_SCHEMES):
+        return maybe_sanitize_url(url)
+
+    scheme = url.partition('://')[0]
+    parts = [part.strip() for part in url.split(';') if part.strip()]
+    return ';'.join(
+        maybe_sanitize_url(part if '://' in part else f'{scheme}://{part}') for part in parts
+    )
+
+
 def get_redis(app=None):
     app = app_or_default(app)
     conf = ensure_conf(app)
@@ -707,7 +718,7 @@ class RedBeatScheduler(Scheduler):
 
     @property
     def info(self):
-        info = ['       . redis -> {}'.format(maybe_sanitize_url(self.app.redbeat_conf.redis_url))]
+        info = ['       . redis -> {}'.format(_sanitize_redis_url(self.app.redbeat_conf.redis_url))]
         if self.lock_key:
             info.append(
                 '       . lock -> `{}` {} ({}s), {}s margin over the {}s loop interval'.format(
