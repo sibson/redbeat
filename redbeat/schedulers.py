@@ -155,7 +155,8 @@ def get_redis(app=None):
         if redis_options.get('cluster', False):
             from redis.cluster import RedisCluster
 
-            connection = RedisCluster.from_url(conf.redis_url, **passthrough_options)
+            extras = {"decode_responses": True, **passthrough_options}
+            connection = RedisCluster.from_url(conf.redis_url, **extras)
         elif (
             conf.redis_url.startswith(('redis-sentinel',) + CELERY_SENTINEL_SCHEMES)
             and 'sentinels' in redis_options

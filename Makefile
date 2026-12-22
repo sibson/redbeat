@@ -34,7 +34,8 @@ integration-up:
 		redis-cli --cluster create 127.0.0.1:30001 127.0.0.1:30002 127.0.0.1:30003 --cluster-yes; \
 		tail -f /dev/null'
 	for i in $$(seq 30); do \
-		docker exec redbeat-it-cluster redis-cli -p 30001 cluster info | grep -q cluster_state:ok \
+		docker exec redbeat-it-cluster sh -c 'for p in 30001 30002 30003; do \
+				redis-cli -p $$p cluster info | grep -q cluster_state:ok || exit 1; done' \
 			&& docker exec redbeat-it-redis redis-cli -p 26399 sentinel get-master-addr-by-name redbeat-it \
 				| grep -q 6399 \
 			&& exit 0; \

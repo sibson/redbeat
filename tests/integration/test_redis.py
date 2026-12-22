@@ -1,7 +1,7 @@
 import os
 import uuid
 from datetime import timedelta
-from unittest import TestCase, expectedFailure, skipUnless
+from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 
 from celery.contrib.testing.app import TestApp
@@ -196,11 +196,3 @@ class test_cluster_option(RealRedisBehaviour, TestCase):
             'redbeat_redis_url': 'redis://{}/0'.format(CLUSTER_NODE),
             'redbeat_redis_options': {'cluster': True},
         }
-
-    @expectedFailure
-    def test_static_entries_are_installed_and_later_removed(self):
-        super().test_static_entries_are_installed_and_later_removed()
-
-    @expectedFailure
-    def test_losing_the_lock_exits_non_zero_and_leaves_it_alone(self):
-        super().test_losing_the_lock_exits_non_zero_and_leaves_it_alone()

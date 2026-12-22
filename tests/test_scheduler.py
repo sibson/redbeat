@@ -456,6 +456,11 @@ class ClusterRedBeatCase(AppCase):
             get_redis(app=self.app)
             self.assertTrue(from_url.called)
 
+    def test_cluster_client_decodes_responses(self):
+        with mock.patch('redis.RedisCluster.from_url') as from_url:
+            get_redis(app=self.app)
+        self.assertTrue(from_url.call_args.kwargs.get('decode_responses'))
+
 
 class ClusterUrlRedBeatCase(AppCase):
     config_dict = {
