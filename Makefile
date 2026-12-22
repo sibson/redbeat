@@ -89,43 +89,28 @@ release: release-check
 	git rm -q 'changes.d/*.txt'
 	git add pyproject.toml uv.lock CHANGES.txt
 	git commit -m "Release $(VERSION)"
+	$(UV_VERSION) --bump patch --bump dev=0
+	git commit -m "Start $$($(UV_VERSION) --short)" pyproject.toml uv.lock
 	git push -u origin release/v$(VERSION)
 	gh pr create --base main --head release/v$(VERSION) --title "Release $(VERSION)" \
 		--body "After this merges, run \`make release-tag\` to publish $(VERSION)."
-	gh pr merge --auto --squash release/v$(VERSION)
+	gh pr merge --auto --merge release/v$(VERSION)
 
 .PHONY: release-tag
 release-tag:
-	test -z "$$(git status --porcelain)"
 	git fetch --tags origin
-	@sha=$$(git log -1 --format=%H -G'^version = ' origin/main -- pyproject.toml) && \
+	@sha=$$(git log -1 --no-merges --format=%H --grep='^Release [0-9.]*$$' origin/main) && \
+	if test -z "$$sha"; then \
+		echo "no release commit on main; has the release PR merged, without a squash?"; exit 1; \
+	fi && \
 	version=$$(git show $$sha:pyproject.toml | awk -F'"' '/^version = / { print $$2; exit }') && \
 	test -n "$$version" && \
-	case "$$version" in *.dev*) \
-		echo "main is at $$version; has the release PR merged?"; exit 1;; \
-	esac && \
 	if git rev-parse -q --verify "refs/tags/v$$version" >/dev/null; then \
-		echo "v$$version is already tagged; run make release-dev if main still carries it"; exit 1; \
+		echo "v$$version is already tagged; has the release PR merged, without a squash?"; exit 1; \
 	fi && \
 	echo "tagging $$sha as v$$version" && \
 	git tag -a "v$$version" -m "Release $$version" $$sha && \
 	git push origin "v$$version"
-	$(MAKE) release-dev
-
-.PHONY: release-dev
-release-dev:
-	test -z "$$(git status --porcelain)"
-	git fetch origin
-	git switch --detach origin/main
-	! grep '^version = .*dev' pyproject.toml
-	$(UV_VERSION) --bump patch --bump dev=0
-	@version=$$($(UV_VERSION) --short) && \
-	git switch -c "release/v$$version" && \
-	git commit -m "Start $$version" pyproject.toml uv.lock && \
-	git push -u origin "release/v$$version" && \
-	gh pr create --base main --head "release/v$$version" --title "Start $$version" \
-		--body "Returns main to a development version after a release." && \
-	gh pr merge --auto --squash "release/v$$version"
 
 version:
 	@$(UV_VERSION) --short

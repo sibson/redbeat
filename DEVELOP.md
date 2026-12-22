@@ -28,14 +28,13 @@ From an up-to-date, clean `main`:
 
 1. `make release` for the version `main` is heading to, or
    `make release BUMP=minor` or `BUMP=major` for a larger one. It opens a pull
-   request that sets the version in `pyproject.toml` and folds `changes.d/`
-   into `CHANGES.txt` (preview with `make release-preview`). The pull request
-   merges itself once CI passes.
-1. `make release-tag` after that merge. It tags the commit that set the
-   version, and the tag makes `publish.yml` upload to PyPI and create the
-   GitHub release. It then opens a second pull request, also merged once CI
-   passes, that moves `main` to the next patch version with `.dev0`. If the tag
-   was pushed but that pull request was not opened, run `make release-dev`.
+   request with two commits. The first sets the version in `pyproject.toml`
+   and folds `changes.d/` into `CHANGES.txt` (preview with
+   `make release-preview`); the second moves on to the next `.dev0`. The pull
+   request lands as a merge commit once CI passes. Do not squash it: the first
+   commit is the one that gets tagged.
+1. `make release-tag` after that merge. It tags the release commit, and the
+   tag makes `publish.yml` upload to PyPI and create the GitHub release.
 
 Between releases `main` carries `X.Y.Z.dev0`, where `X.Y.Z` is the lowest
 version the next release can have.
