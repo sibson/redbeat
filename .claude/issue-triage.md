@@ -215,4 +215,4 @@ in the issue thread per the decision table.
 
 A changelog fragment `changes.d/NNN.txt` reading
 `bugfix, <description>, fixes #NNN` (see `changes.d/README.md`). Leave
-`CHANGES.txt` alone: `make release` folds the fragments into it.
+`CHANGES.txt` alone: the release PR folds the fragments into it.

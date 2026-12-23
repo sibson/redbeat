@@ -14,5 +14,5 @@ same form `CHANGES.txt` uses:
 
 Wrap lines however you like; indentation and a leading `- ` are added for
 you. `make release-preview` shows every fragment as the release notes will
-have it. `make release` writes them into `CHANGES.txt` under the new
+have it. The release PR writes them into `CHANGES.txt` under the new
 version, sorted by file name, and deletes them in the release commit.

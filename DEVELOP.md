@@ -26,8 +26,8 @@ The suite flushes the servers it points at: never point its
 
 From an up-to-date, clean `main`:
 
-1. `make release` for the version `main` is heading to, or
-   `make release BUMP=minor` or `BUMP=major` for a larger one. It opens a pull
+1. `make release-point` for the version `main` is heading to, or
+   `make release-minor` or `make release-major` for a larger one. It opens a pull
    request with two commits. The first sets the version in `pyproject.toml`
    and folds `changes.d/` into `CHANGES.txt` (preview with
    `make release-preview`); the second moves on to the next `.dev0`. The pull

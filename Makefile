@@ -61,9 +61,13 @@ docs:
 release-preview:
 	@scripts/release-notes.sh
 
-.PHONY: release
-release:
-	scripts/release.sh $(BUMP)
+.PHONY: release-point release-minor release-major
+release-point:
+	scripts/release.sh point
+release-minor:
+	scripts/release.sh minor
+release-major:
+	scripts/release.sh major
 
 .PHONY: release-tag
 release-tag:

@@ -7,6 +7,12 @@ die() {
 	exit 1
 }
 
+case ${1:-} in
+point) bump=stable ;;
+minor | major) bump=$1 ;;
+*) die "usage: release.sh point|minor|major" ;;
+esac
+
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "not on main"
 [ -z "$(git status --porcelain)" ] || die "the working tree is not clean"
 git fetch --tags origin
@@ -14,7 +20,6 @@ git fetch --tags origin
 notes=$(scripts/release-notes.sh) || die "no changelog fragments in changes.d/"
 [ -n "$notes" ] || die "the changelog fragments in changes.d/ are empty"
 
-bump=${1:-stable}
 version=$(uv version --no-sync --bump "$bump" --dry-run --short)
 branch=release/v$version
 
