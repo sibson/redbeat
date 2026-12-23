@@ -55,7 +55,7 @@ definition and metadata.
 | --- | --- | --- |
 | `redbeat::schedule` | sorted set | Member: entry key. Score: when beat should next look at it, whole epoch seconds (UTC), or `-1` when the schedule has no further runs. |
 | `redbeat:<name>` | hash | `definition` and `meta`, both JSON. Shapes: [Creating Tasks](tasks.md), [Metadata](tasks.md#metadata). |
-| `redbeat::statics` | set | Names of entries that came from `beat_schedule` at the last startup. |
+| `redbeat::statics` | set | Names of entries that came from `beat_schedule` when a beat last became active. |
 | `redbeat::lock` | string | Lock token, TTL `redbeat_lock_timeout`. |
 
 A bad hash another program wrote fails by exception type:
@@ -92,25 +92,28 @@ sequenceDiagram
     participant S as RedBeatScheduler
     participant R as Redis
     opt banner (not with --quiet or worker -B)
-        B->>S: lazy instance, no setup_schedule()
+        B->>S: banner instance
         S->>S: when locking, lock_timeout > max_interval, else ImproperlyConfigured
         S->>R: eviction check (CONFIG GET maxmemory*)
     end
     B->>S: Service.start builds the ticking instance
-    S->>R: setup_schedule(): reconcile beat_schedule, write entries
     S->>S: lock_timeout check
     S->>R: eviction check
     B->>S: beat_init signal
     S->>R: lock.acquire(), standbys block here, polling every max_interval
-    loop every tick
+    B->>S: first tick()
+    S->>R: extend lock, then setup_schedule(): reconcile beat_schedule, write entries
+    loop every later tick
         B->>S: tick()
     end
 ```
 
-Only the banner's instance checks before anything is written. Without a
-banner, a `lock_timeout` that is too small or an evicting policy under
-`redbeat_key_expiry_check = 'raise'` aborts after `beat_schedule` has been
-written.
+Constructing a scheduler never writes `beat_schedule`: `__init__` forces
+`lazy=True`, and the first `tick()` runs `setup_schedule()`. So the startup
+checks abort before anything is written, and a standby leaves the active
+beat's entries alone until it takes over. The install is in `tick()`, not in
+the `beat_init` receiver, because Celery swallows what receivers raise; from
+`tick()` a failed install stops beat and releases the lock.
 
 When `result_expires` is set and the result backend cannot expire results
 itself, Celery adds a `celery.backend_cleanup` entry through a separate call

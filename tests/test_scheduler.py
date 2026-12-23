@@ -1018,8 +1018,8 @@ class test_key_expiry_check_at_startup(RedBeatCase):
 
 
 class test_RedBeatScheduler_setup_schedule_deferred_until_lock(RedBeatCase):
-    # pass lazy=False explicitly, as celery's get_scheduler() does; omitting it
-    # would pass even with the bug
+    # lazy=False is what celery's get_scheduler() passes. A test that omits it
+    # cannot catch a scheduler that only setdefault()s lazy
 
     def test_construction_does_not_install_static_schedule(self):
         conf = ensure_conf(self.app)
@@ -1030,20 +1030,19 @@ class test_RedBeatScheduler_setup_schedule_deferred_until_lock(RedBeatCase):
         redis = self.app.redbeat_redis
         self.assertEqual(redis.smembers(conf.statics_key), set())
 
-    def test_beat_init_installs_static_schedule_when_lock_disabled(self):
+    def test_first_tick_installs_static_schedule_when_lock_disabled(self):
         conf = ensure_conf(self.app)
         conf.schedule = {'task-old': {'task': 'old', 'schedule': mocked_schedule(60)}}
         scheduler = RedBeatScheduler(app=self.app, lazy=False)
         scheduler.lock_key = None
 
         acquire_distributed_beat_lock(Mock(scheduler=scheduler))
+        scheduler.tick()
 
         self.assertIsNone(scheduler.lock)
         self.assertEqual(self.app.redbeat_redis.smembers(conf.statics_key), {'task-old'})
 
     def test_instance_without_lock_leaves_winners_schedule_alone(self):
-        # a rolling deploy: the old instance still holds the lock, so the new
-        # one must not overwrite its static schedule
         redis = self.app.redbeat_redis
         conf = ensure_conf(self.app)
         statics_key = conf.statics_key
@@ -1051,31 +1050,42 @@ class test_RedBeatScheduler_setup_schedule_deferred_until_lock(RedBeatCase):
         conf.schedule = {'task-old': {'task': 'old', 'schedule': mocked_schedule(60)}}
         winner = RedBeatScheduler(app=self.app, lazy=False)
         acquire_distributed_beat_lock(Mock(scheduler=winner))
+        winner.tick()
         self.assertEqual(redis.smembers(statics_key), {'task-old'})
 
-        # the loser's beat_init would block in lock.acquire() while the winner holds it
+        # the loser is only constructed: its beat_init would block in lock.acquire()
+        # while the winner holds the lock
         conf.schedule = {'task-new': {'task': 'new', 'schedule': mocked_schedule(60)}}
         loser = RedBeatScheduler(app=self.app, lazy=False)
 
         self.assertIsNone(loser.lock)
         self.assertEqual(redis.smembers(statics_key), {'task-old'})
 
-    def test_service_construction_defers_schedule_until_beat_init(self):
-        # drive the real startup path: Service.start() resolves .scheduler
-        # before beat_init is sent
-        from celery.beat import Service
+    def test_service_defers_schedule_until_the_first_tick(self):
+        # Service.start() resolves .scheduler before it sends beat_init
         from celery.signals import beat_init
 
         conf = ensure_conf(self.app)
         conf.schedule = {'task-old': {'task': 'old', 'schedule': mocked_schedule(60)}}
 
         service = Service(app=self.app, scheduler_cls=RedBeatScheduler)
-        scheduler = service.scheduler  # celery.beat.Service.get_scheduler(lazy=False)
+        scheduler = service.scheduler
 
         redis = self.app.redbeat_redis
         self.assertEqual(redis.smembers(conf.statics_key), set())
 
         beat_init.send(sender=service)
+        self.assertIsNotNone(scheduler.lock)
+        scheduler.tick()
 
         self.assertEqual(redis.smembers(conf.statics_key), {'task-old'})
-        self.assertIsNotNone(scheduler.lock)
+
+    def test_failed_install_stops_beat_and_releases_the_lock(self):
+        service = Service(app=self.app, scheduler_cls=RedBeatScheduler)
+
+        with patch.object(RedBeatScheduler, 'setup_schedule', side_effect=TypeError('bad entry')):
+            with patch('celery.beat.time.sleep', side_effect=KeyboardInterrupt):
+                with self.assertRaisesRegex(TypeError, 'bad entry'):
+                    service.start()
+
+        self.assertIsNone(self.app.redbeat_redis.get(ensure_conf(self.app).lock_key))
