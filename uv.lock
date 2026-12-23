@@ -156,7 +156,7 @@ requires-dist = [
     { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6,<2" },
     { name = "mkdocs-material", marker = "extra == 'docs'" },
     { name = "python-dateutil" },
-    { name = "redis", specifier = ">=3.5" },
+    { name = "redis", specifier = ">=4.5" },
     { name = "tenacity" },
 ]
 provides-extras = ["docs"]
