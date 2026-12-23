@@ -75,6 +75,13 @@ against documented design too: one that re-acquires the lock inside `tick`
 runs against `docs/design.md:58`, which says a node that has lost the lock
 exits instead.
 
+New contributors are limited to one open pull request, a GitHub setting the
+interaction-limits API does not report. A second fix from the same person
+arrives as an issue linking a branch on their fork, as #373 did while #372 was
+open. Review that branch like a PR, but leave it for them to open once the
+first merges: carrying their commits in a `sibson` PR keeps their commit
+authorship but takes the PR credit from them.
+
 ## Step 7: design docs
 
 `docs/design.md`. Beat exiting when it loses the lock, rather than
