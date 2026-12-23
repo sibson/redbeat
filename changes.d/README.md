@@ -13,6 +13,6 @@ same form `CHANGES.txt` uses:
     fixes #349
 
 Wrap lines however you like; indentation and a leading `- ` are added for
-you. `make changes-preview` shows the unreleased section with every fragment
-folded in. `make release` writes the fragments into `CHANGES.txt`, sorted by
-file name, and deletes them in the release commit.
+you. `make release-preview` shows every fragment as the release notes will
+have it. The release PR writes them into `CHANGES.txt` under the new
+version, sorted by file name, and deletes them in the release commit.

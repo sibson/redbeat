@@ -15,7 +15,7 @@ DEFAULT_KEY_EXPIRY_CHECK = 'error'
 EVICTABLE_MESSAGE = (
     "Redis%s is configured with maxmemory %s and maxmemory-policy '%s', which lets "
     "RedBeat's keys be evicted, silently stopping scheduled tasks; use the "
-    "'noeviction' policy or give RedBeat a Redis instance or db of its own"
+    "'noeviction' policy or give RedBeat a Redis instance of its own"
 )
 
 

@@ -1,0 +1,3 @@
+feature, check at startup for a Redis maxmemory-policy that can evict
+RedBeat's keys, and report it in the log and the beat banner; controlled
+by redbeat_key_expiry_check, #291
