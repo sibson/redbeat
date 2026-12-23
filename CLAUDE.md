@@ -25,7 +25,7 @@ it, so run it before pushing.
 
 Every user-visible change gets a changelog fragment in `changes.d/`; name and
 format are in `changes.d/README.md`. Don't
-edit `CHANGES.txt` in a PR: `make release` folds the fragments into it.
+edit `CHANGES.txt` in a PR: the release PR folds the fragments into it.
 
 Tests live in topical files -- `test_entry.py`, `test_scheduler.py`,
 `test_json.py`, `test_schedules.py`, `test_config.py`, `test_checks.py`,
@@ -55,5 +55,5 @@ callers ("used by X", "added for the Y flow", "handles the case from issue
 
 # Release Process
 
-Release only through the steps in `DEVELOP.md`. Never pick a minor or major
-bump yourself: `BUMP=` is the maintainer's call.
+Release only through the steps in `DEVELOP.md`. Never pick the release
+type yourself: point, minor or major is the maintainer's call.
