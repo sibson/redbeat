@@ -18,7 +18,7 @@ from celery.schedules import maybe_schedule
 from celery.signals import beat_init
 from celery.utils.log import get_logger
 from celery.utils.time import humanize_seconds
-from kombu.exceptions import OperationalError
+from kombu.utils.objects import cached_property
 from kombu.utils.url import maybe_sanitize_url, url_to_parts
 from redis import Redis
 from redis.sentinel import MasterNotFoundError, Sentinel
@@ -674,16 +674,18 @@ class RedBeatScheduler(Scheduler):
                 result = self.apply_async(entry, **kwargs)
             except Exception as exc:
                 logger.exception('Scheduler: Message Error: %s', exc)
-                # celery caches producer/connection for the life of the process,
-                # so a dead connection never heals unless we drop it
-                if self._is_connection_error(exc):
-                    self._discard_connection()
+                self._revive_dead_producer()
             else:
                 if result and hasattr(result, 'id'):
                     logger.debug('Scheduler: %s sent. id->%s', entry.task, result.id)
                 else:
                     logger.debug('Scheduler: %s sent.', entry.task)
         return next_time_to_run
+
+    def _revive_dead_producer(self):
+        if not self.connection.connected:
+            self.connection.collect()
+            self.producer.revive(self.connection)
 
     def tick(self, min=min, **kwargs):
         if self.lock_key:
@@ -702,51 +704,13 @@ class RedBeatScheduler(Scheduler):
         remaining_times = []
         try:
             for entry in self.schedule.values():
-                try:
-                    due_kwargs = self._maybe_due_kwargs
-                except Exception as exc:
-                    # resolving .producer reconnects, which can raise if the
-                    # broker is still down; must not stall lock renewal
-                    logger.exception('Scheduler: Reconnect Error: %s', exc)
-                    if self._is_connection_error(exc):
-                        self._discard_connection()
-                        continue
-                    raise
-
-                next_time_to_run = self.maybe_due(entry, **due_kwargs)
+                next_time_to_run = self.maybe_due(entry, **self._maybe_due_kwargs)
                 if next_time_to_run:
                     remaining_times.append(next_time_to_run)
         except RuntimeError:
             logger.debug('beat: RuntimeError', exc_info=True)
 
         return min(remaining_times + [self.max_interval])
-
-    def _is_connection_error(self, exc):
-        """Is exc (or the error it wraps) a broker connection failure?
-
-        apply_async wraps every exception in SchedulingError, so unwrap it --
-        a bad task payload must not tear down a healthy connection.
-        """
-        candidates = (exc, exc.__cause__, exc.__context__)
-        errors = (OperationalError,)
-        connection = self.__dict__.get('connection')
-        if connection is not None:
-            errors += tuple(connection.connection_errors) + tuple(connection.channel_errors)
-        return any(isinstance(candidate, errors) for candidate in candidates if candidate)
-
-    def _discard_connection(self):
-        """Drop the cached producer/connection so the next tick reconnects.
-
-        kombu.Connection has no __del__, so release before popping or the
-        socket leaks.
-        """
-        connection = self.__dict__.pop('connection', None)
-        if connection is not None:
-            try:
-                connection.release()
-            except Exception:
-                logger.debug('beat: error releasing stale connection', exc_info=True)
-        self.__dict__.pop('producer', None)
 
     def close(self):
         if self.lock:
@@ -775,7 +739,7 @@ class RedBeatScheduler(Scheduler):
             info.append('       . WARNING -> {}'.format(finding))
         return '\n'.join(info)
 
-    @property
+    @cached_property
     def _maybe_due_kwargs(self):
         """handle rename of publisher to producer"""
         return {'producer': self.producer}

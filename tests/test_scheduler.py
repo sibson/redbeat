@@ -3,7 +3,7 @@ import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta
 from unittest import mock
-from unittest.mock import MagicMock, Mock, PropertyMock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytz
 from celery.beat import DEFAULT_MAX_INTERVAL, Service
@@ -287,94 +287,45 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         with self.assertRaises(AttributeError):
             self.s.tick()
 
-    def test_dispatch_failure_from_a_dead_connection_is_recovered_on_next_dispatch(self):
-        # a dispatch against a dead connection must drop the cached
-        # producer/connection, or every later dispatch fails the same way
-        entry = self.create_entry(
-            name='now', s=due_now, last_run_at=datetime.utcnow() - timedelta(seconds=1)
-        ).save()
+    def test_failed_dispatch_on_a_dead_connection_reconnects_for_the_next_one(self):
+        self.app.conf.task_publish_retry = False
+        self.s.send_task = self.app.send_task
+        entry = self.create_entry(name='now', s=due_now).save()
+        connection = self.s.connection
+        dead = connection.default_channel
 
-        dead_connection = Mock(name='dead-connection')
-        dead_connection.connection_errors = (ConnectionError,)
-        dead_connection.channel_errors = ()
-        dead_producer = Mock(name='dead-producer')
-        self.s.__dict__['connection'] = dead_connection
-        self.s.__dict__['producer'] = dead_producer
-
-        with patch.object(self.s, 'send_task', side_effect=ConnectionError('boom')):
-            self.s.maybe_due(entry, producer=dead_producer)
-
-        # released, not just discarded -- kombu.Connection has no __del__
-        dead_connection.release.assert_called_once()
-        self.assertNotIn('connection', self.s.__dict__)
-        self.assertNotIn('producer', self.s.__dict__)
-
-        # the next dispatch gets a different producer -- the behaviour, not
-        # just the absence of __dict__ keys
-        fresh_producer = Mock(name='fresh-producer')
-        with patch.object(
-            type(self.s), 'producer', new_callable=PropertyMock, return_value=fresh_producer
-        ):
-            with patch.object(self.s, 'send_task') as send_task:
+        with patch.object(connection.transport, 'verify_connection', return_value=False):
+            with patch.object(self.s.producer, 'publish', side_effect=OSError('reset')):
+                self.s.producer.revive(dead)
                 self.s.maybe_due(entry, **self.s._maybe_due_kwargs)
 
-        used_producer = send_task.call_args.kwargs.get('producer')
-        self.assertIs(used_producer, fresh_producer)
-        self.assertIsNot(used_producer, dead_producer)
+        with patch.object(type(dead), 'basic_publish', autospec=True) as publish:
+            self.s.maybe_due(entry, **self.s._maybe_due_kwargs)
 
-    def test_maybe_due_kwargs_reflects_a_fresh_producer_each_call(self):
-        # a cached_property here would keep handing out a stale producer even
-        # after the underlying one is discarded and re-resolved
-        producers = [Mock(name='first'), Mock(name='second')]
-        with patch.object(type(self.s), 'producer', new_callable=PropertyMock) as producer:
-            producer.side_effect = producers
-            first = self.s._maybe_due_kwargs['producer']
-            second = self.s._maybe_due_kwargs['producer']
+        publish.assert_called_once()
+        self.assertIsNot(publish.call_args.args[0], dead)
 
-        self.assertIs(first, producers[0])
-        self.assertIs(second, producers[1])
+    def test_failed_dispatch_keeps_a_live_connection(self):
+        entry = self.create_entry(name='now', s=due_now).save()
+        channel = self.s.connection.default_channel
 
-    def test_dispatch_failure_from_a_bad_payload_keeps_a_healthy_connection(self):
-        # a bad payload against a healthy broker must not tear down the
-        # connection -- that would reconnect every tick for nothing
-        self.create_entry(
-            name='now', s=due_now, last_run_at=datetime.utcnow() - timedelta(seconds=1)
-        ).save()
+        with patch.object(self.s, 'send_task', side_effect=OSError('not the broker')):
+            self.s.maybe_due(entry, **self.s._maybe_due_kwargs)
 
-        connection = Mock(name='healthy-connection')
-        connection.connection_errors = (ConnectionError,)
-        connection.channel_errors = ()
-        producer = Mock(name='healthy-producer')
-        self.s.__dict__['connection'] = connection
-        self.s.__dict__['producer'] = producer
+        self.assertIs(self.s.connection.default_channel, channel)
 
-        with patch.object(
-            self.s,
-            'send_task',
-            side_effect=TypeError('Object of type set is not JSON serializable'),
-        ):
-            self.s.tick()
+    def test_failed_dispatch_does_not_wait_for_the_broker(self):
+        entry = self.create_entry(name='now', s=due_now).save()
+        self.s.producer
+        self.s.connection.release()
 
-        self.assertIs(self.s.__dict__.get('connection'), connection)
-        self.assertIs(self.s.__dict__.get('producer'), producer)
-        connection.release.assert_not_called()
+        with patch.object(self.s, 'send_task', side_effect=OperationalError('down')):
+            self.s.maybe_due(entry, **self.s._maybe_due_kwargs)
 
-    def test_reconnect_failure_during_tick_does_not_escape_or_stall(self):
-        # re-resolving .producer reconnects and can raise if the broker is
-        # still down; that must not escape tick() and stall lock renewal
-        self.create_entry(
-            name='now', s=due_now, last_run_at=datetime.utcnow() - timedelta(seconds=1)
-        ).save()
+        with patch.object(self.s, '_ensure_connected') as wait_for_broker:
+            self.s._maybe_due_kwargs
 
-        with patch.object(
-            type(self.s),
-            'producer',
-            new_callable=PropertyMock,
-            side_effect=OperationalError('still down'),
-        ):
-            sleep = self.s.tick()  # must not raise
-
-        self.assertEqual(sleep, self.s.max_interval)
+        wait_for_broker.assert_not_called()
 
 
 class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
