@@ -562,6 +562,10 @@ class RedBeatScheduler(Scheduler):
 
     def __init__(self, app, lock_key=None, lock_timeout=None, **kwargs):
         ensure_conf(app)  # set app.redbeat_conf
+        # Construction must not install the static schedule: a standby is constructed
+        # too, and would overwrite the active beat's entries.
+        # Assigned, not setdefault: get_scheduler() always passes lazy=
+        kwargs['lazy'] = True
         super(RedBeatScheduler, self).__init__(app, **kwargs)
 
         self.lock_key = lock_key or app.redbeat_conf.lock_key
@@ -739,13 +743,36 @@ class RedBeatScheduler(Scheduler):
         return {'producer': self.producer}
 
 
+def _install_static_schedule(scheduler):
+    try:
+        scheduler.setup_schedule()
+    except Exception as exc:
+        logger.error(
+            'beat: Could not install the static schedule; exiting. Fix the cause and '
+            'restart this beat',
+            exc_info=True,
+        )
+        # beat_init is sent outside Service.start()'s try, so close() never runs
+        if scheduler.lock:
+            try:
+                scheduler.lock.release()
+            except Exception as release_exc:
+                logger.warning(
+                    'beat: Could not release lock %s, it expires within %ss: %s',
+                    scheduler.lock_key,
+                    scheduler.lock_timeout,
+                    release_exc,
+                )
+        raise SystemExit(1) from exc
+
+
 @beat_init.connect
 def acquire_distributed_beat_lock(sender=None, **kwargs):
     """
-    Attempt to acquire lock on startup
+    Acquire the lock, if enabled, then install the static schedule
 
-    Celery will squash any exceptions raised here. If one is raised
-    scheduler.lock will be None while scheduler.lock_key is set
+    Celery swallows any Exception raised here. If acquiring the lock raises one,
+    scheduler.lock stays None while scheduler.lock_key is set
     """
     scheduler = sender.scheduler
     if not isinstance(scheduler, RedBeatScheduler):
@@ -756,6 +783,7 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
         )
         return
     if not scheduler.lock_key:
+        _install_static_schedule(scheduler)
         return
 
     logger.debug('beat: Acquiring lock...')
@@ -769,3 +797,4 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
     lock.acquire()
     logger.info('beat: Acquired lock')
     scheduler.lock = lock
+    _install_static_schedule(scheduler)

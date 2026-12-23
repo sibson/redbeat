@@ -1,0 +1,4 @@
+bugfix, a standby beat no longer overwrites the active beat's static schedule;
+a changed `beat_schedule` takes effect when a beat configured with it takes over
+the lock, and a `RedBeatScheduler` built outside celery beat no longer
+installs it until `setup_schedule()` is called, fixes #198

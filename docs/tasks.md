@@ -183,10 +183,11 @@ clear_schedule(app)
 
 It is safe to call while Beat runs. It leaves alone:
 
-- Entries defined in `beat_schedule`. Beat reinstalls them at every start, so
-  deleting them would not last, and keeping them keeps their run history. To
-  drop one for good, remove it from `beat_schedule`; Beat deletes it at its
-  next start. To reset them too, delete the entries with `delete()` and
+- Entries defined in `beat_schedule`. Beat reinstalls them every time it starts
+  ticking (for a standby, when it takes over the lock), so deleting them would
+  not last, and keeping them keeps their run history. To drop one for good,
+  remove it from `beat_schedule` and restart every beat; the active one deletes
+  it. To reset them too, delete the entries with `delete()` and
   restart Beat.
 - Beat's lock.
 - Tasks Beat has already sent. They are in the broker queue and will still run;
