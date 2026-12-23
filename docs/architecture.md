@@ -186,10 +186,10 @@ sequenceDiagram
     Note over A: exits 1 through the lost-lock path in Tick
 ```
 
-Celery logs and swallows exceptions raised by `beat_init` receivers, then
-starts ticking. So when the acquire fails, at startup or while a standby is
-waiting, `acquire_distributed_beat_lock` logs one error, sets `exit_code` and
-calls `Service.stop()`: beat never ticks, and `close()` exits 1.
+Celery logs and swallows exceptions raised by `beat_init` receivers, which
+would leave beat ticking with no lock. So when the acquire fails, at startup or
+while a standby is waiting, `acquire_distributed_beat_lock` logs one error, sets
+`exit_code` and calls `Service.stop()`: beat never ticks, and `close()` exits 1.
 
 ## Connections
 
