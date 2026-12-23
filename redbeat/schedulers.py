@@ -744,8 +744,7 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
     """
     Attempt to acquire lock on startup
 
-    Celery will squash any exceptions raised here. If one is raised
-    scheduler.lock will be None while scheduler.lock_key is set
+    Celery logs and swallows any Exception raised here, then starts ticking
     """
     scheduler = sender.scheduler
     if not isinstance(scheduler, RedBeatScheduler):
@@ -759,13 +758,23 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
         return
 
     logger.debug('beat: Acquiring lock...')
-    redis_client = get_redis(scheduler.app)
-
-    lock = redis_client.lock(
-        scheduler.lock_key,
-        timeout=scheduler.lock_timeout,
-        sleep=scheduler.max_interval,
-    )
-    lock.acquire()
+    try:
+        redis_client = get_redis(scheduler.app)
+        lock = redis_client.lock(
+            scheduler.lock_key,
+            timeout=scheduler.lock_timeout,
+            sleep=scheduler.max_interval,
+        )
+        lock.acquire()
+    except Exception as exc:
+        logger.error(
+            'beat: Could not acquire lock %s: %s: %s; exiting. Restart this beat to try again',
+            scheduler.lock_key,
+            type(exc).__name__,
+            exc,
+        )
+        scheduler.exit_code = 1
+        sender.stop()
+        return
     logger.info('beat: Acquired lock')
     scheduler.lock = lock

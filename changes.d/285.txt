@@ -1,0 +1,3 @@
+bugfix, beat that could not acquire its lock at startup now logs an error naming
+the lock key and exits with status 1, instead of crashing with an
+`AttributeError`, fixes #285
