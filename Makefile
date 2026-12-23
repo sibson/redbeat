@@ -61,9 +61,9 @@ docs:
 release-preview:
 	@scripts/release-notes.sh
 
-.PHONY: release-point release-minor release-major
-release-point:
-	scripts/release.sh point
+.PHONY: release release-minor release-major
+release:
+	scripts/release.sh stable
 release-minor:
 	scripts/release.sh minor
 release-major:
