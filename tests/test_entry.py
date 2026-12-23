@@ -1,6 +1,7 @@
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
 
 from celery.schedules import crontab, schedule
 from celery.utils.time import maybe_make_aware
@@ -139,15 +140,20 @@ class test_RedBeatEntry(RedBeatCase):
         self.assertLess(due_at, after)
 
     def test_due_at(self):
-        entry = self.create_entry()
+        now = datetime(2021, 9, 1, 0, 0, 20, tzinfo=timezone.utc)
+        last_run_at = datetime(2021, 9, 1, 0, 0, 0, tzinfo=timezone.utc)
+        s = schedule(run_every=60, nowfun=lambda: now)
+        entry = self.create_entry(s=s, last_run_at=last_run_at)
 
-        now = entry._default_now()
+        self.assertEqual(entry.due_at, now + timedelta(seconds=40))
 
-        entry.last_run_at = now
-        due_at = entry.due_at
+    def test_due_at_remaining_estimate_from_now(self):
+        now = datetime(2021, 9, 1, 0, 45, 0, tzinfo=timezone.utc)
+        last_run_at = datetime(2021, 9, 1, 0, 0, 0, tzinfo=timezone.utc)
+        s = schedule(run_every=3600, nowfun=lambda: now)
+        entry = self.create_entry(s=s, last_run_at=last_run_at)
 
-        self.assertLess(now, due_at)
-        self.assertLess(due_at, now + entry.schedule.run_every)
+        self.assertEqual(entry.due_at, datetime(2021, 9, 1, 1, 0, 0, tzinfo=timezone.utc))
 
     def test_due_at_overdue(self):
         last_run_at = self.app.now() - timedelta(hours=10)
@@ -194,3 +200,25 @@ class test_RedBeatEntry(RedBeatCase):
         mock_generate_key.assert_called_once_with(app=self.app, name="test")
 
         self.assertEqual(key, mock_generate_key.return_value)
+
+
+class test_RedBeatEntryDST(RedBeatCase):
+    config_dict = {'timezone': 'Europe/Paris'}
+
+    def assert_due_at(self, last_run_at, expected):
+        s = crontab(hour=10, minute=0, nowfun=lambda: last_run_at, app=self.app)
+        entry = self.create_entry(s=s, last_run_at=last_run_at)
+
+        self.assertEqual(entry.due_at, expected)
+
+    def test_due_at_when_the_clocks_go_back(self):
+        paris = ZoneInfo('Europe/Paris')
+        last_run_at = datetime(2027, 10, 30, 10, 0, 1, tzinfo=paris)
+
+        self.assert_due_at(last_run_at, datetime(2027, 10, 31, 9, 0, tzinfo=timezone.utc))
+
+    def test_due_at_when_the_clocks_go_forward(self):
+        paris = ZoneInfo('Europe/Paris')
+        last_run_at = datetime(2027, 3, 27, 10, 0, 1, tzinfo=paris)
+
+        self.assert_due_at(last_run_at, datetime(2027, 3, 28, 8, 0, tzinfo=timezone.utc))

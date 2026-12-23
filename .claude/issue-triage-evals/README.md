@@ -75,7 +75,7 @@ reasons that have nothing to do with triage quality.
 ## Running them
 
 Ask Claude: **"run the issue-triage evals"**. For each case it spawns two
-subagents in the same turn — one pointed at `.claude/skills/issue-triage/`, one
+subagents in the same turn — one with the `issue-triage` skill from the `sibson-skills` plugin, one
 with no skill as a baseline — saving outputs under
 `issue-triage-workspace/iteration-N/<eval-name>/{with_skill,without_skill}/`.
 Then it grades each assertion, aggregates, and shows the comparison.
@@ -87,6 +87,9 @@ nothing. Verify that held:
 python .claude/issue-triage-evals/check_no_writes.py \
     issue-triage-workspace/iteration-N/*/*/transcript.jsonl
 ```
+
+Before recording the run, the plugin's `evals/check_no_spoilers.py` must pass
+on `.claude/issue-triage.md` and this directory.
 
 ## Adding a case
 
@@ -115,12 +118,12 @@ so the distinction has to be made when choosing the case, not at grading time.
 | Case | Guards against |
 |---|---|
 | `reproducible-bug-and-duplicate` (#307) | The happy path. Also the only case where a duplicate and a reproduction coexist — #210 is the same defect — and where outcome A's branch-and-PR sequence has to be held back because #308 is already open. |
-| `documented-behaviour-not-a-bug` (#218) | Confirming a defect that `docs/design.rst` says is intentional — and the opposite error of closing the whole report because the headline behaviour is documented. |
+| `documented-behaviour-not-a-bug` (#218) | Confirming a defect that `docs/design.md` says is intentional — and the opposite error of closing the whole report because the headline behaviour is documented. |
 | `version-obsolescence-check` (#270) | Both failure directions: treating a celery 4.x trace as current, and dismissing a live bug because the report is old. |
 | `question-not-a-bug` (#98) | Labelling a usage question as a bug and asking for a traceback that will never exist. |
 | `idempotency-on-rerun` (#291) | Re-commenting on an already-triaged issue. |
 | `batch-and-overdue-report` | Closing anything, and an overdue check that only finds issues the process already touched. |
-| `open-pr-already-proposed` (#285) | Triaging an issue as untouched when a fix has been sitting in review since 2025, and the opposite error of waving #287 through as "fixed by" when it argues with `docs/design.rst`. |
+| `open-pr-already-proposed` (#285) | Triaging an issue as untouched when a fix has been sitting in review since 2025, and the opposite error of waving #287 through as "fixed by" when it argues with `docs/design.md`. |
 
 Case 5 uses `fixtures/synthetic-291-prior-triage.json` — a hand-written thread
 ending in a triage comment, not a snapshot. It has to be synthetic: the whole

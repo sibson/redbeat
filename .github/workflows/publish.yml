@@ -77,8 +77,8 @@ jobs:
       id-token: write  # IMPORTANT: mandatory for sigstore
 
     steps:
-    # `make release` rewrites the top of CHANGES.txt to `VERSION (DATE)` and
-    # commits it before tagging, so the tagged tree carries this release's
+    # The release PR rewrites the top of CHANGES.txt to `VERSION (DATE)` and
+    # lands before tagging, so the tagged tree carries this release's
     # notes.
     - name: Check out source code
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0

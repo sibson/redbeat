@@ -7,7 +7,7 @@
 import json
 import ssl
 import warnings
-from datetime import MINYEAR, datetime
+from datetime import MINYEAR, datetime, timezone
 from typing import Any
 
 import redis.exceptions
@@ -19,7 +19,7 @@ from celery.signals import beat_init
 from celery.utils.log import get_logger
 from celery.utils.time import humanize_seconds
 from kombu.utils.objects import cached_property
-from kombu.utils.url import maybe_sanitize_url
+from kombu.utils.url import maybe_sanitize_url, url_to_parts
 from redis import Redis
 from redis.sentinel import MasterNotFoundError, Sentinel
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_exponential
@@ -100,9 +100,43 @@ REDBEAT_INTERNAL_OPTIONS = (
     'cluster',
     'sentinels',
     'service_name',
+    'master_name',
     'sentinel_kwargs',
     'startup_nodes',
 )
+
+CELERY_SENTINEL_SCHEMES = ('sentinel://', 'redis+sentinel://')
+DEFAULT_SENTINEL_PORT = 26379
+
+
+def _sentinel_options_from_url(url):
+    parts = [url_to_parts(part.strip()) for part in url.split(';') if part.strip()]
+    sentinels = [
+        (part.hostname, part.port or DEFAULT_SENTINEL_PORT) for part in parts if part.hostname
+    ]
+    if not sentinels:
+        return {}
+
+    first = parts[0]
+    options = {'sentinels': sentinels}
+    if first.username:
+        options['username'] = first.username
+    if first.password:
+        options['password'] = first.password
+    if first.path:
+        options['db'] = int(first.path)
+    return options
+
+
+def _sanitize_redis_url(url):
+    if not url.startswith(CELERY_SENTINEL_SCHEMES):
+        return maybe_sanitize_url(url)
+
+    scheme = url.partition('://')[0]
+    parts = [part.strip() for part in url.split(';') if part.strip()]
+    return ';'.join(
+        maybe_sanitize_url(part if '://' in part else f'{scheme}://{part}') for part in parts
+    )
 
 
 def get_redis(app=None):
@@ -110,6 +144,8 @@ def get_redis(app=None):
     conf = ensure_conf(app)
     redis_options = dict(conf.redbeat_redis_options)
     retry_period = redis_options.pop('retry_period', None)
+    if conf.redis_url.startswith(CELERY_SENTINEL_SCHEMES) and 'sentinels' not in redis_options:
+        redis_options = {**_sentinel_options_from_url(conf.redis_url), **redis_options}
 
     passthrough_options = {
         key: value for key, value in redis_options.items() if key not in REDBEAT_INTERNAL_OPTIONS
@@ -130,8 +166,12 @@ def get_redis(app=None):
         if redis_options.get('cluster', False):
             from redis.cluster import RedisCluster
 
-            connection = RedisCluster.from_url(conf.redis_url, **passthrough_options)
-        elif conf.redis_url.startswith('redis-sentinel') and 'sentinels' in redis_options:
+            extras = {"decode_responses": True, **passthrough_options}
+            connection = RedisCluster.from_url(conf.redis_url, **extras)
+        elif (
+            conf.redis_url.startswith(('redis-sentinel',) + CELERY_SENTINEL_SCHEMES)
+            and 'sentinels' in redis_options
+        ):
             connection_kwargs = {}
             if isinstance(conf.redis_use_ssl, dict):
                 connection_kwargs['ssl'] = True
@@ -161,12 +201,12 @@ def get_redis(app=None):
             extras = {"decode_responses": True, **ssl_options, **connection_options}
             connection = Redis.from_url(conf.redis_url, **extras)
         elif conf.redis_url.startswith('redis-cluster'):
-            from redis.cluster import RedisCluster
+            from redis.cluster import ClusterNode, RedisCluster
 
             startup_nodes = redis_options.get('startup_nodes') or [
                 {"host": "localhost", "port": 30001}
             ]
-            startup_nodes = [{**node, "port": int(node["port"])} for node in startup_nodes]
+            startup_nodes = [ClusterNode(node["host"], int(node["port"])) for node in startup_nodes]
 
             passthrough_options.update({"decode_responses": True})
             connection = RedisCluster(startup_nodes=startup_nodes, **passthrough_options)
@@ -182,9 +222,10 @@ def get_redis(app=None):
         getattr(app, REDBEAT_SENTINEL_KEY), Sentinel
     ):
         sentinel = getattr(app, REDBEAT_SENTINEL_KEY)
-        connection = sentinel.master_for(
-            redis_options.get('service_name', 'master'), db=redis_options.get('db', 0)
+        service_name = redis_options.get('service_name') or redis_options.get(
+            'master_name', 'master'
         )
+        connection = sentinel.master_for(service_name, db=redis_options.get('db', 0))
         _set_redbeat_connect(app, REDBEAT_REDIS_KEY, connection, retry_period)
 
     return getattr(app, REDBEAT_REDIS_KEY)
@@ -237,8 +278,8 @@ class RedBeatConfig:
             # also log it: DeprecationWarning is silenced by default and beat
             # usually runs as a daemon, so the warning alone would go unseen
             message = (
-                'RedBeat will stop falling back to broker_url in version 2.5.0, '
-                'set redbeat_redis_url explicitly'
+                'RedBeat will stop falling back to broker_url in the first release '
+                'after 2027-01-27, set redbeat_redis_url explicitly'
             )
             warnings.warn(message, DeprecationWarning, stacklevel=2)
             logger.warning(message)
@@ -248,8 +289,8 @@ class RedBeatConfig:
         )
         if not self.is_key_in_conf('redbeat_redis_options') and self.redbeat_redis_options:
             message = (
-                'RedBeat will stop falling back to broker_transport_options in version '
-                '2.5.0, set redbeat_redis_options explicitly'
+                'RedBeat will stop falling back to broker_transport_options in the first '
+                'release after 2027-01-27, set redbeat_redis_options explicitly'
             )
             warnings.warn(message, DeprecationWarning, stacklevel=2)
             logger.warning(message)
@@ -416,7 +457,11 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         if delta.total_seconds() < 0:
             return self._default_now()
 
-        return self.last_run_at + delta
+        now = self._default_now()
+        if now.tzinfo:
+            now = now.astimezone(timezone.utc)
+
+        return now + delta
 
     @property
     def key(self):
@@ -677,7 +722,7 @@ class RedBeatScheduler(Scheduler):
 
     @property
     def info(self):
-        info = ['       . redis -> {}'.format(maybe_sanitize_url(self.app.redbeat_conf.redis_url))]
+        info = ['       . redis -> {}'.format(_sanitize_redis_url(self.app.redbeat_conf.redis_url))]
         if self.lock_key:
             info.append(
                 '       . lock -> `{}` {} ({}s), {}s margin over the {}s loop interval'.format(

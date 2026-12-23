@@ -1,0 +1,4 @@
+bugfix, expose `redbeat.__version__` (via package metadata) and use it
+in docs/conf.py, so built docs show a real version instead of a blank
+one; declare `python.install` in .readthedocs.yaml so Read the Docs
+installs the package before Sphinx imports it
