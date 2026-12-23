@@ -728,8 +728,7 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
     """
     Attempt to acquire lock on startup
 
-    Celery logs and swallows any Exception raised here, then starts ticking.
-    SystemExit is not an Exception, so it stops beat
+    Celery logs and swallows any Exception raised here, then starts ticking
     """
     scheduler = sender.scheduler
     if not isinstance(scheduler, RedBeatScheduler):
@@ -758,6 +757,8 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
             type(exc).__name__,
             exc,
         )
-        raise SystemExit(1) from exc
+        scheduler.exit_code = 1
+        sender.stop()
+        return
     logger.info('beat: Acquired lock')
     scheduler.lock = lock

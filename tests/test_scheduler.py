@@ -876,13 +876,13 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
         acquire_distributed_beat_lock(self.sender)
         self.assertTrue(self.s.lock.owned())
 
-    def test_connection_error_logs_the_cause_and_exits(self):
+    def test_connection_error_logs_the_cause_and_stops_beat(self):
         self.redis_server.connected = False
         with self.assertLogs('celery.beat', level='ERROR') as logs:
-            with self.assertRaises(SystemExit) as exit:
-                acquire_distributed_beat_lock(self.sender)
+            acquire_distributed_beat_lock(self.sender)
 
-        self.assertEqual(exit.exception.code, 1)
+        self.sender.stop.assert_called_once_with()
+        self.assertEqual(self.s.exit_code, 1)
         self.assertEqual(1, len(logs.output))
         self.assertIn('ConnectionError', logs.output[0])
         self.assertIsNone(self.s.lock)
