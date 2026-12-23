@@ -6,11 +6,13 @@ from unittest import mock
 from unittest.mock import MagicMock, Mock, PropertyMock, patch
 
 import pytz
-from celery.beat import DEFAULT_MAX_INTERVAL
+from celery.beat import DEFAULT_MAX_INTERVAL, Service
+from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from kombu.exceptions import OperationalError
 from redis import CredentialProvider
+from redis.cluster import ClusterNode
 from redis.exceptions import ConnectionError
 
 from redbeat import RedBeatScheduler
@@ -18,6 +20,7 @@ from redbeat.schedulers import (
     RedBeatSchedulerEntry,
     RetryingConnection,
     acquire_distributed_beat_lock,
+    clear_schedule,
     ensure_conf,
     get_redis,
 )
@@ -87,7 +90,7 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
         self.assertNotIn(later.name, schedule)
 
     def test_stored_entries_are_listable_via_the_schedule_key(self):
-        # the recipe documented in docs/tasks.rst: .schedule is a due-window
+        # the recipe documented in docs/tasks.md: .schedule is a due-window
         # query, walking the sorted set is how you enumerate every entry
         due = self.create_entry(name='due', s=due_now).save()
         later = self.create_entry(name='later', s=self.due_later).save()
@@ -99,6 +102,65 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
         entries = [RedBeatSchedulerEntry.from_key(key, app=self.app) for key in keys]
 
         self.assertEqual(sorted(e.name for e in entries), [due.name, later.name])
+
+    def test_clear_schedule_removes_dynamic_entries(self):
+        for name in ('a', 'b', 'c'):
+            self.create_entry(name=name, s=self.due_later).save()
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+
+        removed = clear_schedule(self.app)
+
+        self.assertEqual(removed, 3)
+        self.assertEqual(client.zrange(conf.schedule_key, 0, -1), [])
+        for name in ('a', 'b', 'c'):
+            self.assertFalse(client.exists(RedBeatSchedulerEntry.generate_key(self.app, name)))
+
+    def test_clear_schedule_keeps_static_entries_and_their_history(self):
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+        conf.schedule = {'static': {'task': 'test', 'schedule': mocked_schedule(42)}}
+        self.s.setup_schedule()
+        static_key = RedBeatSchedulerEntry.generate_key(self.app, 'static')
+        ran = RedBeatSchedulerEntry.from_key(static_key, app=self.app).next()
+        self.create_entry(name='dynamic', s=self.due_later).save()
+
+        removed = clear_schedule(self.app)
+
+        self.assertEqual(removed, 1)
+        self.assertEqual(client.zrange(conf.schedule_key, 0, -1), [static_key])
+        self.assertEqual(client.smembers(conf.statics_key), {'static'})
+        kept = RedBeatSchedulerEntry.from_key(static_key, app=self.app)
+        self.assertEqual(kept.last_run_at, ran.last_run_at)
+        self.assertEqual(kept.total_run_count, 1)
+
+    def test_clear_schedule_leaves_the_lock(self):
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+        client.set(conf.lock_key, 'token')
+        self.create_entry(name='dynamic', s=self.due_later).save()
+
+        clear_schedule(self.app)
+
+        self.assertEqual(client.get(conf.lock_key), 'token')
+
+    def test_clear_schedule_on_an_empty_schedule(self):
+        self.assertEqual(clear_schedule(self.app), 0)
+
+    def test_missing_hash_for_zset_member_logs_error_and_is_removed(self):
+        # simulate Redis evicting the hash while the zset member survives
+        due = self.create_entry(name='due', s=due_now).save()
+        conf = ensure_conf(self.app)
+        get_redis(self.app).delete(due.key)
+
+        with self.assertLogs('celery.beat', level='ERROR') as cm:
+            schedule = self.s.schedule
+
+        self.assertNotIn(due.name, schedule)
+        self.assertTrue(any('Failed to load' in message for message in cm.output))
+
+        remaining = get_redis(self.app).zrange(conf.schedule_key, 0, -1)
+        self.assertNotIn(due.key, remaining)
 
     def test_entry_is_loadable_by_generated_key(self):
         entry = self.create_entry(name='findme', s=due_now).save()
@@ -123,6 +185,11 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
             self.assertFalse(send_task.called)
 
         self.assertEqual(sleep, self.s.max_interval)
+
+    def assert_sent(self, send_task, entry):
+        args, kwargs = send_task.call_args
+        self.assertEqual(args, (entry.task, entry.args, entry.kwargs))
+        self.assertIs(kwargs['producer'], self.s.producer)
 
     def test_due_next_never_run(self):
         self.create_entry(name='next', s=due_next).save()
@@ -151,7 +218,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         with patch.object(self.s, 'send_task') as send_task:
             sleep = self.s.tick()
-            send_task.assert_called_with(e.task, e.args, e.kwargs, **self.s._maybe_due_kwargs)
+            self.assert_sent(send_task, e)
             # would be more correct to
             # self.assertFalse(send_task.called)
 
@@ -166,7 +233,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         with patch.object(self.s, 'send_task') as send_task:
             sleep = self.s.tick()
-            send_task.assert_called_with(e.task, e.args, e.kwargs, **self.s._maybe_due_kwargs)
+            self.assert_sent(send_task, e)
             # would be more correct to
             # self.assertFalse(send_task.called)
 
@@ -192,7 +259,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         with patch.object(self.s, 'send_task') as send_task:
             sleep = self.s.tick()
-            send_task.assert_called_with(e.task, e.args, e.kwargs, **self.s._maybe_due_kwargs)
+            self.assert_sent(send_task, e)
 
         self.assertEqual(sleep, 1.0)
 
@@ -411,6 +478,23 @@ class ExplicitOptionsRedBeatCase(AppCase):
         self.assertNotIn('service_name', kwargs)
 
 
+class NamespacedOptionsRedBeatCase(AppCase):
+    def setup(self):
+        class Settings:
+            CELERY_BROKER_URL = 'redis://broker/0'
+            CELERY_REDBEAT_REDIS_URL = 'redis://redbeat/1'
+            CELERY_REDBEAT_REDIS_OPTIONS = {'max_connections': 10}
+
+        self.app.config_from_object(Settings, namespace='CELERY')
+
+    def test_namespaced_options_pass_through(self):
+        with mock.patch('redis.Redis.from_url') as from_url:
+            get_redis(app=self.app)
+
+        self.assertEqual(from_url.call_args.args[0], 'redis://redbeat/1')
+        self.assertEqual(from_url.call_args.kwargs.get('max_connections'), 10)
+
+
 class InheritedClusterOptionsRedBeatCase(AppCase):
     config_dict = {
         'BROKER_URL': 'redis-cluster://redis-cluster:30001/0',
@@ -432,7 +516,7 @@ class InheritedClusterOptionsRedBeatCase(AppCase):
         kwargs = redis_cluster.call_args.kwargs
         self.assertEqual(kwargs['max_connections'], 10)
         self.assertTrue(kwargs['decode_responses'])
-        self.assertEqual(kwargs['startup_nodes'], [{"host": "192.168.1.1", "port": 30001}])
+        self.assertEqual(kwargs['startup_nodes'], [ClusterNode("192.168.1.1", 30001)])
 
     def test_no_skip_log_when_options_are_forwarded(self):
         # the "not forwarding" debug log belongs to the redis:// and rediss://
@@ -462,6 +546,11 @@ class ClusterRedBeatCase(AppCase):
             get_redis(app=self.app)
             self.assertTrue(from_url.called)
 
+    def test_cluster_client_decodes_responses(self):
+        with mock.patch('redis.RedisCluster.from_url') as from_url:
+            get_redis(app=self.app)
+        self.assertTrue(from_url.call_args.kwargs.get('decode_responses'))
+
 
 class ClusterUrlRedBeatCase(AppCase):
     config_dict = {
@@ -484,7 +573,11 @@ class ClusterUrlRedBeatCase(AppCase):
             kwargs = redis_cluster.call_args.kwargs
             self.assertTrue(kwargs['decode_responses'])
             for node in kwargs['startup_nodes']:
-                self.assertIsInstance(node['port'], int)
+                self.assertIsInstance(node, ClusterNode)
+            self.assertEqual(
+                [(node.host, node.port) for node in kwargs['startup_nodes']],
+                [("192.168.1.1", 30001), ("192.168.1.2", 30002)],
+            )
 
 
 class SentinelRedBeatCase(AppCase):
@@ -535,6 +628,107 @@ class SentinelRedBeatCase(AppCase):
         redis_client = get_redis(app=self.app)
         client_connection_kwargs = redis_client.connection_pool.connection_kwargs
         assert client_connection_kwargs.get('username') == 'acl-user'
+
+
+class SentinelSchemeAliasRedBeatCase(AppCase):
+    config_dict = {
+        'REDBEAT_KEY_PREFIX': 'rb-tests:',
+        'redbeat_key_prefix': 'rb-tests:',
+    }
+    BROKER_TRANSPORT_OPTIONS = {
+        'sentinels': [('192.168.1.1', 26379), ('192.168.1.2', 26379), ('192.168.1.3', 26379)],
+        'service_name': 'master',
+        'socket_timeout': 0.1,
+    }
+
+    def setup(self):  # celery3
+        self.app.conf.add_defaults(deepcopy(self.config_dict))
+
+    def test_sentinel_scheme_alias(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'sentinel://redis-sentinel:26379/0',
+                'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS,
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        assert 'Sentinel' in str(redis_client.connection_pool)
+
+    def test_redis_plus_sentinel_scheme_alias(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'redis+sentinel://redis-sentinel:26379/0',
+                'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS,
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        assert 'Sentinel' in str(redis_client.connection_pool)
+
+    def sentinel_hosts(self):
+        return [
+            (
+                node.connection_pool.connection_kwargs['host'],
+                node.connection_pool.connection_kwargs['port'],
+            )
+            for node in self.app.redbeat_sentinel.sentinels
+        ]
+
+    def test_celery_native_sentinel_config_reads_hosts_from_url(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'sentinel://:s3cret@h1:26380/2;sentinel://:s3cret@h2',
+                'BROKER_TRANSPORT_OPTIONS': {'master_name': 'mymaster'},
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        assert self.sentinel_hosts() == [('h1', 26380), ('h2', 26379)]
+        assert redis_client.connection_pool.service_name == 'mymaster'
+        connection_kwargs = redis_client.connection_pool.connection_kwargs
+        assert connection_kwargs['password'] == 's3cret'
+        assert connection_kwargs['db'] == 2
+
+    def test_info_masks_the_password_of_every_sentinel(self):
+        for url, shown in [
+            (
+                'sentinel://:s3cret@h1:26380/2;sentinel://user:s3cret@h2:26379',
+                'sentinel://:**@h1:26380/2;sentinel://user:**@h2:26379/',
+            ),
+            (
+                'redis+sentinel://:s3cret@h1:26380/2; :s3cret@h2:26379/2',
+                'redis+sentinel://:**@h1:26380/2;redis+sentinel://:**@h2:26379/2',
+            ),
+        ]:
+            with self.subTest(url=url):
+                self.app.redbeat_conf = Mock(redis_url=url)
+                scheduler = Mock(app=self.app, lock_key=None, key_expiry_findings=[])
+                info = RedBeatScheduler.info.fget(scheduler)
+                self.assertEqual(info.strip(), '. redis -> ' + shown)
+
+    def test_explicit_sentinels_option_overrides_url_hosts(self):
+        self.app.conf.update(
+            {
+                'BROKER_URL': 'sentinel://h1:26379;sentinel://h2:26379',
+                'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS,
+            }
+        )
+        get_redis(app=self.app)
+        assert self.sentinel_hosts() == self.BROKER_TRANSPORT_OPTIONS['sentinels']
+
+    def test_redbeat_redis_options_override_url_credentials(self):
+        self.app.conf.update(
+            {
+                'redbeat_redis_url': 'sentinel://:from-url@h1:26379/2',
+                'redbeat_redis_options': {
+                    'master_name': 'mymaster',
+                    'password': 'from-options',
+                    'db': 5,
+                },
+            }
+        )
+        redis_client = get_redis(app=self.app)
+        connection_kwargs = redis_client.connection_pool.connection_kwargs
+        assert connection_kwargs['password'] == 'from-options'
+        assert connection_kwargs['db'] == 5
 
 
 class SeparateOptionsForSchedulerCase(AppCase):
@@ -740,6 +934,51 @@ class RedBeatLockTimeoutCustomAll(RedBeatCase):
         assert self.config_dict['redbeat_lock_timeout'] == scheduler.lock_timeout
 
 
+class test_RedBeatLockTimeoutShorterThanLoop(RedBeatCase):
+    config_dict = {
+        'beat_max_loop_interval': 30,
+        'redbeat_lock_timeout': 20,
+    }
+
+    def test_refuses_to_start(self):
+        with self.assertRaisesRegex(ImproperlyConfigured, r'\(20s\).*\(30s\)'):
+            RedBeatScheduler(app=self.app)
+
+
+class test_RedBeatLockTimeoutEqualToLoop(RedBeatCase):
+    config_dict = {
+        'beat_max_loop_interval': 30,
+        'redbeat_lock_timeout': 30,
+    }
+
+    def test_refuses_to_start(self):
+        with self.assertRaises(ImproperlyConfigured):
+            RedBeatScheduler(app=self.app)
+
+
+class test_RedBeatLockTimeoutWithoutLock(RedBeatCase):
+    config_dict = {
+        'beat_max_loop_interval': 30,
+        'redbeat_lock_timeout': 20,
+        'redbeat_lock_key': None,
+    }
+
+    def test_starts_when_the_lock_is_disabled(self):
+        scheduler = RedBeatScheduler(app=self.app)
+        self.assertIsNone(scheduler.lock_key)
+
+
+class test_RedBeatLockTimeoutInfo(RedBeatCase):
+    config_dict = {
+        'beat_max_loop_interval': 30,
+        'redbeat_lock_timeout': 45,
+    }
+
+    def test_info_reports_margin(self):
+        scheduler = RedBeatScheduler(app=self.app)
+        self.assertIn('15s margin over the 30s loop interval', scheduler.info)
+
+
 class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
     def setUp(self):
         super().setUp()
@@ -755,8 +994,6 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
             acquire_distributed_beat_lock(self.sender)
 
     def test_tick_extends_lock(self):
-        # extend() runs LUA_EXTEND_TO_SCRIPT through EVALSHA, so this covers the
-        # only path where the overwritten lua_extend script actually executes.
         acquire_distributed_beat_lock(self.sender)
         redis = get_redis(app=self.app)
         redis.pexpire(self.s.lock_key, 5000)
@@ -765,6 +1002,27 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
 
         self.assertGreater(redis.pttl(self.s.lock_key), 5000)
 
+    def test_tick_resets_lock_ttl_instead_of_adding_to_it(self):
+        acquire_distributed_beat_lock(self.sender)
+        redis = get_redis(app=self.app)
+        timeout_ms = int(self.s.lock_timeout) * 1000
+        redis.pexpire(self.s.lock_key, timeout_ms - 1000)
+
+        self.s.tick()
+
+        self.assertLessEqual(redis.pttl(self.s.lock_key), timeout_ms)
+        self.assertGreater(redis.pttl(self.s.lock_key), timeout_ms - 1000)
+
+    def test_tick_on_an_expired_lock_exits(self):
+        acquire_distributed_beat_lock(self.sender)
+        get_redis(app=self.app).delete(self.s.lock_key)
+
+        with self.assertLogs('celery.beat', level='ERROR'):
+            with self.assertRaises(SystemExit) as exit:
+                self.s.tick()
+
+        self.assertEqual(exit.exception.code, 1)
+
     def test_close_releases_lock(self):
         acquire_distributed_beat_lock(self.sender)
 
@@ -772,3 +1030,78 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
 
         self.assertIsNone(self.s.lock)
         self.assertIsNone(get_redis(app=self.app).get(self.s.lock_key))
+
+    def test_tick_after_losing_the_lock_logs_and_stops(self):
+        acquire_distributed_beat_lock(self.sender)
+        get_redis(app=self.app).set(self.s.lock_key, 'another-beat')
+
+        with self.assertLogs('celery.beat', level='ERROR') as logs:
+            with self.assertRaises(SystemExit):
+                self.s.tick()
+
+        self.assertEqual(1, len(logs.output))
+        self.assertIn(self.s.lock_key, logs.output[0])
+
+    def test_close_after_losing_the_lock_exits_non_zero(self):
+        acquire_distributed_beat_lock(self.sender)
+        redis = get_redis(app=self.app)
+        redis.set(self.s.lock_key, 'another-beat')
+        with self.assertRaises(SystemExit):
+            self.s.tick()
+
+        with self.assertRaises(SystemExit) as exit:
+            self.s.close()
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(redis.get(self.s.lock_key), 'another-beat')
+
+    def test_beat_service_exits_non_zero_without_a_traceback_when_the_lock_is_lost(self):
+        service = Service(app=self.app)
+        service.__dict__['scheduler'] = self.s
+        redis = get_redis(app=self.app)
+
+        def steal_lock(seconds):
+            redis.set(self.s.lock_key, 'another-beat')
+
+        with patch('celery.beat.time.sleep', side_effect=steal_lock):
+            with self.assertLogs('celery.beat', level='ERROR') as logs:
+                with self.assertRaises(SystemExit) as exit:
+                    service.start()
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(1, len(logs.output))
+        self.assertTrue(logs.output[0].startswith('ERROR:'))
+        self.assertIsNone(logs.records[0].exc_info)
+
+
+class OtherScheduler:
+    pass
+
+
+class RedBeatStartupWithAnotherScheduler(RedBeatCase):
+    def test_warns_and_returns_instead_of_raising(self):
+        sender = Mock(scheduler=OtherScheduler())
+
+        with self.assertLogs('celery.beat', level='WARNING') as logs:
+            acquire_distributed_beat_lock(sender)
+
+        self.assertEqual(1, len(logs.output))
+        self.assertIn('OtherScheduler', logs.output[0])
+        self.assertIn('-S redbeat.RedBeatScheduler', logs.output[0])
+
+
+class test_key_expiry_check_at_startup(RedBeatCase):
+    def test_findings_appear_in_the_beat_banner(self):
+        config = {'maxmemory': '100000', 'maxmemory-policy': 'allkeys-lru'}
+        with patch.object(self.app.redbeat_redis, 'config_get', return_value=config):
+            scheduler = RedBeatScheduler(app=self.app)
+
+        self.assertIn('allkeys-lru', scheduler.info)
+
+    def test_banner_is_clean_when_nothing_is_wrong(self):
+        config = {'maxmemory': '0', 'maxmemory-policy': 'noeviction'}
+        with patch.object(self.app.redbeat_redis, 'config_get', return_value=config):
+            scheduler = RedBeatScheduler(app=self.app)
+
+        self.assertEqual(scheduler.key_expiry_findings, [])
+        self.assertNotIn('WARNING', scheduler.info)

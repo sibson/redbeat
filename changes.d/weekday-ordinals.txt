@@ -1,0 +1,2 @@
+bugfix, preserve weekday ordinals when saving an rrule, so a task scheduled
+for the last Friday of each month no longer runs every Friday after reload

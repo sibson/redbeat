@@ -7,50 +7,28 @@
 import json
 import ssl
 import warnings
-from datetime import MINYEAR, datetime
+from datetime import MINYEAR, datetime, timezone
 from typing import Any
 
 import redis.exceptions
 from celery.app import app_or_default
 from celery.beat import DEFAULT_MAX_INTERVAL, ScheduleEntry, Scheduler
+from celery.exceptions import ImproperlyConfigured
+from celery.schedules import maybe_schedule
 from celery.signals import beat_init
 from celery.utils.log import get_logger
 from celery.utils.time import humanize_seconds
 from kombu.exceptions import OperationalError
-from kombu.utils.url import maybe_sanitize_url
+from kombu.utils.url import maybe_sanitize_url, url_to_parts
 from redis import Redis
 from redis.sentinel import MasterNotFoundError, Sentinel
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_exponential
 
+from .checks import DEFAULT_KEY_EXPIRY_CHECK, KEY_EXPIRY_CHECK_MODES, check_key_expiry
 from .decoder import RedBeatJSONDecoder, RedBeatJSONEncoder, to_timestamp
 
 logger = get_logger('celery.beat')
 
-# Copied from:
-# https://github.com/andymccurdy/redis-py/blob/master/redis/lock.py#L33
-# Changes:
-#     The second line from the bottom: The original Lua script intends
-#     to extend time to (lock remaining time + additional time); while
-#     the script here extend time to a expected expiration time.
-# KEYS[1] - lock name
-# ARGS[1] - token
-# ARGS[2] - additional milliseconds
-# return 1 if the locks time was extended, otherwise 0
-LUA_EXTEND_TO_SCRIPT = """
-    local token = redis.call('get', KEYS[1])
-    if not token or token ~= ARGV[1] then
-        return 0
-    end
-    local expiration = redis.call('pttl', KEYS[1])
-    if not expiration then
-        expiration = 0
-    end
-    if expiration < 0 then
-        return 0
-    end
-    redis.call('pexpire', KEYS[1], ARGV[2])
-    return 1
-"""
 
 REDBEAT_REDIS_KEY = "redbeat_redis"
 REDBEAT_SENTINEL_KEY = "redbeat_sentinel"
@@ -122,9 +100,43 @@ REDBEAT_INTERNAL_OPTIONS = (
     'cluster',
     'sentinels',
     'service_name',
+    'master_name',
     'sentinel_kwargs',
     'startup_nodes',
 )
+
+CELERY_SENTINEL_SCHEMES = ('sentinel://', 'redis+sentinel://')
+DEFAULT_SENTINEL_PORT = 26379
+
+
+def _sentinel_options_from_url(url):
+    parts = [url_to_parts(part.strip()) for part in url.split(';') if part.strip()]
+    sentinels = [
+        (part.hostname, part.port or DEFAULT_SENTINEL_PORT) for part in parts if part.hostname
+    ]
+    if not sentinels:
+        return {}
+
+    first = parts[0]
+    options = {'sentinels': sentinels}
+    if first.username:
+        options['username'] = first.username
+    if first.password:
+        options['password'] = first.password
+    if first.path:
+        options['db'] = int(first.path)
+    return options
+
+
+def _sanitize_redis_url(url):
+    if not url.startswith(CELERY_SENTINEL_SCHEMES):
+        return maybe_sanitize_url(url)
+
+    scheme = url.partition('://')[0]
+    parts = [part.strip() for part in url.split(';') if part.strip()]
+    return ';'.join(
+        maybe_sanitize_url(part if '://' in part else f'{scheme}://{part}') for part in parts
+    )
 
 
 def get_redis(app=None):
@@ -132,6 +144,8 @@ def get_redis(app=None):
     conf = ensure_conf(app)
     redis_options = dict(conf.redbeat_redis_options)
     retry_period = redis_options.pop('retry_period', None)
+    if conf.redis_url.startswith(CELERY_SENTINEL_SCHEMES) and 'sentinels' not in redis_options:
+        redis_options = {**_sentinel_options_from_url(conf.redis_url), **redis_options}
 
     passthrough_options = {
         key: value for key, value in redis_options.items() if key not in REDBEAT_INTERNAL_OPTIONS
@@ -152,16 +166,17 @@ def get_redis(app=None):
         if redis_options.get('cluster', False):
             from redis.cluster import RedisCluster
 
-            connection = RedisCluster.from_url(conf.redis_url, **passthrough_options)
-        elif conf.redis_url.startswith('redis-sentinel') and 'sentinels' in redis_options:
+            extras = {"decode_responses": True, **passthrough_options}
+            connection = RedisCluster.from_url(conf.redis_url, **extras)
+        elif (
+            conf.redis_url.startswith(('redis-sentinel',) + CELERY_SENTINEL_SCHEMES)
+            and 'sentinels' in redis_options
+        ):
             connection_kwargs = {}
             if isinstance(conf.redis_use_ssl, dict):
                 connection_kwargs['ssl'] = True
                 connection_kwargs.update(conf.redis_use_ssl)
 
-            # Pass username via connection_kwargs rather than as a direct named argument
-            # because redis<3.4.0 does not support username in the Sentinel constructor,
-            # and redbeat supports redis>=3.2.
             username = redis_options.get('username')
             if username is not None:
                 connection_kwargs['username'] = username
@@ -186,12 +201,12 @@ def get_redis(app=None):
             extras = {"decode_responses": True, **ssl_options, **connection_options}
             connection = Redis.from_url(conf.redis_url, **extras)
         elif conf.redis_url.startswith('redis-cluster'):
-            from redis.cluster import RedisCluster
+            from redis.cluster import ClusterNode, RedisCluster
 
             startup_nodes = redis_options.get('startup_nodes') or [
                 {"host": "localhost", "port": 30001}
             ]
-            startup_nodes = [{**node, "port": int(node["port"])} for node in startup_nodes]
+            startup_nodes = [ClusterNode(node["host"], int(node["port"])) for node in startup_nodes]
 
             passthrough_options.update({"decode_responses": True})
             connection = RedisCluster(startup_nodes=startup_nodes, **passthrough_options)
@@ -207,12 +222,27 @@ def get_redis(app=None):
         getattr(app, REDBEAT_SENTINEL_KEY), Sentinel
     ):
         sentinel = getattr(app, REDBEAT_SENTINEL_KEY)
-        connection = sentinel.master_for(
-            redis_options.get('service_name', 'master'), db=redis_options.get('db', 0)
+        service_name = redis_options.get('service_name') or redis_options.get(
+            'master_name', 'master'
         )
+        connection = sentinel.master_for(service_name, db=redis_options.get('db', 0))
         _set_redbeat_connect(app, REDBEAT_REDIS_KEY, connection, retry_period)
 
     return getattr(app, REDBEAT_REDIS_KEY)
+
+
+def clear_schedule(app):
+    conf = ensure_conf(app)
+    client = get_redis(app)
+    statics = {conf.key_prefix + name for name in client.smembers(conf.statics_key)}
+    keys = [key for key in client.zrange(conf.schedule_key, 0, -1) if key not in statics]
+    if keys:
+        with client.pipeline() as pipe:
+            for key in keys:
+                pipe.delete(key)
+            pipe.zrem(conf.schedule_key, *keys)
+            pipe.execute()
+    return len(keys)
 
 
 def _log_skipped_broker_options(skipped_options):
@@ -248,8 +278,8 @@ class RedBeatConfig:
             # also log it: DeprecationWarning is silenced by default and beat
             # usually runs as a daemon, so the warning alone would go unseen
             message = (
-                'RedBeat will stop falling back to broker_url in version 2.5.0, '
-                'set redbeat_redis_url explicitly'
+                'RedBeat will stop falling back to broker_url in the first release '
+                'after 2027-01-27, set redbeat_redis_url explicitly'
             )
             warnings.warn(message, DeprecationWarning, stacklevel=2)
             logger.warning(message)
@@ -259,8 +289,8 @@ class RedBeatConfig:
         )
         if not self.is_key_in_conf('redbeat_redis_options') and self.redbeat_redis_options:
             message = (
-                'RedBeat will stop falling back to broker_transport_options in version '
-                '2.5.0, set redbeat_redis_options explicitly'
+                'RedBeat will stop falling back to broker_transport_options in the first '
+                'release after 2027-01-27, set redbeat_redis_options explicitly'
             )
             warnings.warn(message, DeprecationWarning, stacklevel=2)
             logger.warning(message)
@@ -268,6 +298,30 @@ class RedBeatConfig:
         if self.lock_key and not self.lock_key.startswith(self.key_prefix):
             self.lock_key = self.key_prefix + self.lock_key
         self.lock_timeout = self.either_or('redbeat_lock_timeout', None)
+        self.key_expiry_check = self._key_expiry_check_mode()
+
+    def _key_expiry_check_mode(self):
+        configured = self.either_or('redbeat_key_expiry_check', DEFAULT_KEY_EXPIRY_CHECK)
+        try:
+            mode = configured.lower()
+        except AttributeError:
+            mode = None
+
+        if mode not in KEY_EXPIRY_CHECK_MODES:
+            message = (
+                'Ignoring unknown redbeat_key_expiry_check %r, using %r; '
+                'valid values are %s'
+                % (
+                    configured,
+                    DEFAULT_KEY_EXPIRY_CHECK,
+                    ', '.join(repr(m) for m in KEY_EXPIRY_CHECK_MODES),
+                )
+            )
+            warnings.warn(message, UserWarning, stacklevel=2)
+            logger.warning('beat: %s', message)
+            mode = DEFAULT_KEY_EXPIRY_CHECK
+
+        return mode
 
     @property
     def schedule(self):
@@ -290,8 +344,12 @@ class RedBeatConfig:
             return self.app.conf.first(name, name.upper()) or default
 
     def is_key_in_conf(self, name):
-        if name.upper() in map(lambda k: k.upper(), self.app.conf.keys()):
-            return True
+        names = {name.upper()}
+        namespace = getattr(self.app, 'namespace', None)
+        if namespace:
+            # config_from_object(namespace=...) keeps the prefixed names in app.conf.keys()
+            names.add(f'{namespace}_{name}'.upper())
+        return any(key.upper() in names for key in self.app.conf.keys())
 
 
 class RedBeatSchedulerEntry(ScheduleEntry):
@@ -319,6 +377,14 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         )
         self.enabled = enabled
         ensure_conf(self.app)
+
+    @property
+    def schedule(self):
+        return self.__dict__['schedule']
+
+    @schedule.setter
+    def schedule(self, value):
+        self.__dict__['schedule'] = maybe_schedule(value, app=self.app)
 
     @staticmethod
     def load_definition(key, app=None, definition=None):
@@ -349,7 +415,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
     @staticmethod
     def generate_key(app: Any, name: str) -> str:
-        return app.redbeat_conf.key_prefix + name
+        return ensure_conf(app).key_prefix + name
 
     @classmethod
     def from_key(cls, key, app=None):
@@ -372,6 +438,10 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
         return entry
 
+    @classmethod
+    def from_name(cls, name, app=None):
+        return cls.from_key(cls.generate_key(app, name), app=app)
+
     @property
     def due_at(self):
         # never run => due now
@@ -387,7 +457,11 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         if delta.total_seconds() < 0:
             return self._default_now()
 
-        return self.last_run_at + delta
+        now = self._default_now()
+        if now.tzinfo:
+            now = now.astimezone(timezone.utc)
+
+        return now + delta
 
     @property
     def key(self):
@@ -457,6 +531,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         self.last_run_at = last_run_at or self._default_now()
         meta = {
             'last_run_at': self.last_run_at,
+            'total_run_count': self.total_run_count,
         }
         with get_redis(self.app).pipeline() as pipe:
             pipe.hset(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
@@ -478,9 +553,12 @@ class RedBeatScheduler(Scheduler):
     Entry = RedBeatSchedulerEntry
 
     lock = None
+    exit_code = None
 
     #: The default lock timeout in seconds.
     lock_timeout = DEFAULT_MAX_INTERVAL * 5
+
+    key_expiry_findings = ()
 
     def __init__(self, app, lock_key=None, lock_timeout=None, **kwargs):
         ensure_conf(app)  # set app.redbeat_conf
@@ -492,6 +570,16 @@ class RedBeatScheduler(Scheduler):
             or app.redbeat_conf.lock_timeout
             or self.max_interval * 5
             or self.lock_timeout
+        )
+        if self.lock_key and self.lock_timeout <= self.max_interval:
+            raise ImproperlyConfigured(
+                'redbeat_lock_timeout ({}s) must be greater than beat_max_loop_interval ({}s); '
+                'beat would lose its lock whenever it sleeps for a full loop interval'.format(
+                    self.lock_timeout, self.max_interval
+                )
+            )
+        self.key_expiry_findings = check_key_expiry(
+            get_redis(self.app), app.redbeat_conf.key_expiry_check
         )
 
     def setup_schedule(self):
@@ -565,7 +653,11 @@ class RedBeatScheduler(Scheduler):
             try:
                 entry = self.Entry.from_key(key, app=self.app)
             except KeyError:
-                logger.warning('beat: Failed to load %s, removing', key)
+                logger.error(
+                    'beat: Failed to load %s, removing; its hash is gone, which usually '
+                    'means Redis evicted or expired it',
+                    key,
+                )
                 client.zrem(self.app.redbeat_conf.schedule_key, key)
                 continue
 
@@ -596,7 +688,16 @@ class RedBeatScheduler(Scheduler):
     def tick(self, min=min, **kwargs):
         if self.lock_key:
             logger.debug('beat: Extending lock...')
-            self.lock.extend(int(self.lock_timeout))
+            try:
+                self.lock.extend(int(self.lock_timeout), replace_ttl=True)
+            except redis.exceptions.LockNotOwnedError:
+                logger.error(
+                    'beat: Lost lock %s to another beat; exiting. Restart this beat to run '
+                    'it as a standby',
+                    self.lock_key,
+                )
+                self.exit_code = 1
+                raise SystemExit(self.exit_code)
 
         remaining_times = []
         try:
@@ -654,16 +755,24 @@ class RedBeatScheduler(Scheduler):
                 self.lock.release()
             self.lock = None
         super().close()
+        if self.exit_code is not None:
+            raise SystemExit(self.exit_code)
 
     @property
     def info(self):
-        info = ['       . redis -> {}'.format(maybe_sanitize_url(self.app.redbeat_conf.redis_url))]
+        info = ['       . redis -> {}'.format(_sanitize_redis_url(self.app.redbeat_conf.redis_url))]
         if self.lock_key:
             info.append(
-                '       . lock -> `{}` {} ({}s)'.format(
-                    self.lock_key, humanize_seconds(self.lock_timeout), self.lock_timeout
+                '       . lock -> `{}` {} ({}s), {}s margin over the {}s loop interval'.format(
+                    self.lock_key,
+                    humanize_seconds(self.lock_timeout),
+                    self.lock_timeout,
+                    self.lock_timeout - self.max_interval,
+                    self.max_interval,
                 )
             )
+        for finding in self.key_expiry_findings:
+            info.append('       . WARNING -> {}'.format(finding))
         return '\n'.join(info)
 
     @property
@@ -681,6 +790,13 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
     scheduler.lock will be None while scheduler.lock_key is set
     """
     scheduler = sender.scheduler
+    if not isinstance(scheduler, RedBeatScheduler):
+        logger.warning(
+            'beat: redbeat is imported but beat runs %s; start beat with '
+            '-S redbeat.RedBeatScheduler to use RedBeat',
+            type(scheduler).__name__,
+        )
+        return
     if not scheduler.lock_key:
         return
 
@@ -692,9 +808,6 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
         timeout=scheduler.lock_timeout,
         sleep=scheduler.max_interval,
     )
-    # overwrite redis-py's extend script
-    # which will add additional timeout instead of extend to a new timeout
-    lock.lua_extend = redis_client.register_script(LUA_EXTEND_TO_SCRIPT)
     lock.acquire()
     logger.info('beat: Acquired lock')
     scheduler.lock = lock

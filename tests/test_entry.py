@@ -1,7 +1,9 @@
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
 
+from celery.schedules import crontab, schedule
 from celery.utils.time import maybe_make_aware
 
 from redbeat import RedBeatSchedulerEntry
@@ -43,6 +45,48 @@ class test_RedBeatEntry(RedBeatCase):
         loaded = RedBeatSchedulerEntry.from_key(initial.key, self.app)
         self.assertEqual(initial.task, loaded.task)
         self.assertIsNotNone(loaded.last_run_at)
+
+    def test_reschedule_keeps_total_run_count(self):
+        ran = self.create_entry().save().next()
+        ran.reschedule()
+
+        loaded = RedBeatSchedulerEntry.from_key(ran.key, app=self.app)
+        self.assertEqual(loaded.total_run_count, 1)
+
+    def test_from_name(self):
+        initial = self.create_entry(name='by-name').save()
+
+        loaded = RedBeatSchedulerEntry.from_name('by-name', app=self.app)
+        self.assertEqual(initial.key, loaded.key)
+        self.assertEqual(initial.task, loaded.task)
+
+    def test_from_name_nonexistent(self):
+        with self.assertRaises(KeyError):
+            RedBeatSchedulerEntry.from_name('doesntexist', app=self.app)
+
+    def test_assigned_timedelta_is_saved(self):
+        e = self.create_entry().save()
+        e.schedule = timedelta(seconds=30)
+        e.save()
+
+        loaded = RedBeatSchedulerEntry.from_name(e.name, app=self.app)
+        self.assertIsInstance(loaded.schedule, schedule)
+        self.assertEqual(loaded.schedule.run_every, timedelta(seconds=30))
+
+    def test_assigned_seconds_become_an_interval(self):
+        e = self.create_entry()
+        e.schedule = 30
+
+        self.assertIsInstance(e.schedule, schedule)
+        self.assertEqual(e.schedule.run_every, timedelta(seconds=30))
+
+    def test_assigned_crontab_is_saved(self):
+        e = self.create_entry().save()
+        e.schedule = crontab(minute='*/2')
+        e.save()
+
+        loaded = RedBeatSchedulerEntry.from_name(e.name, app=self.app)
+        self.assertEqual(loaded.schedule, crontab(minute='*/2'))
 
     def test_next(self):
         initial = self.create_entry().save()
@@ -96,15 +140,20 @@ class test_RedBeatEntry(RedBeatCase):
         self.assertLess(due_at, after)
 
     def test_due_at(self):
-        entry = self.create_entry()
+        now = datetime(2021, 9, 1, 0, 0, 20, tzinfo=timezone.utc)
+        last_run_at = datetime(2021, 9, 1, 0, 0, 0, tzinfo=timezone.utc)
+        s = schedule(run_every=60, nowfun=lambda: now)
+        entry = self.create_entry(s=s, last_run_at=last_run_at)
 
-        now = entry._default_now()
+        self.assertEqual(entry.due_at, now + timedelta(seconds=40))
 
-        entry.last_run_at = now
-        due_at = entry.due_at
+    def test_due_at_remaining_estimate_from_now(self):
+        now = datetime(2021, 9, 1, 0, 45, 0, tzinfo=timezone.utc)
+        last_run_at = datetime(2021, 9, 1, 0, 0, 0, tzinfo=timezone.utc)
+        s = schedule(run_every=3600, nowfun=lambda: now)
+        entry = self.create_entry(s=s, last_run_at=last_run_at)
 
-        self.assertLess(now, due_at)
-        self.assertLess(due_at, now + entry.schedule.run_every)
+        self.assertEqual(entry.due_at, datetime(2021, 9, 1, 1, 0, 0, tzinfo=timezone.utc))
 
     def test_due_at_overdue(self):
         last_run_at = self.app.now() - timedelta(hours=10)
@@ -137,6 +186,11 @@ class test_RedBeatEntry(RedBeatCase):
 
         self.assertEqual(key, "redbeat:mock_task_name")
 
+    def test_generate_key_without_prior_entry(self) -> None:
+        key = RedBeatSchedulerEntry.generate_key(app=self.app, name="mock_task_name")
+
+        self.assertEqual(key, self.app.redbeat_conf.key_prefix + "mock_task_name")
+
     @patch.object(RedBeatSchedulerEntry, "generate_key")
     def test_key(self, mock_generate_key: MagicMock) -> None:
         entry = self.create_entry()
@@ -146,3 +200,25 @@ class test_RedBeatEntry(RedBeatCase):
         mock_generate_key.assert_called_once_with(app=self.app, name="test")
 
         self.assertEqual(key, mock_generate_key.return_value)
+
+
+class test_RedBeatEntryDST(RedBeatCase):
+    config_dict = {'timezone': 'Europe/Paris'}
+
+    def assert_due_at(self, last_run_at, expected):
+        s = crontab(hour=10, minute=0, nowfun=lambda: last_run_at, app=self.app)
+        entry = self.create_entry(s=s, last_run_at=last_run_at)
+
+        self.assertEqual(entry.due_at, expected)
+
+    def test_due_at_when_the_clocks_go_back(self):
+        paris = ZoneInfo('Europe/Paris')
+        last_run_at = datetime(2027, 10, 30, 10, 0, 1, tzinfo=paris)
+
+        self.assert_due_at(last_run_at, datetime(2027, 10, 31, 9, 0, tzinfo=timezone.utc))
+
+    def test_due_at_when_the_clocks_go_forward(self):
+        paris = ZoneInfo('Europe/Paris')
+        last_run_at = datetime(2027, 3, 27, 10, 0, 1, tzinfo=paris)
+
+        self.assert_due_at(last_run_at, datetime(2027, 3, 28, 8, 0, tzinfo=timezone.utc))
