@@ -667,15 +667,6 @@ class RedBeatScheduler(Scheduler):
 
     def tick(self, min=min, **kwargs):
         if self.lock_key:
-            if self.lock is None:
-                logger.error(
-                    'beat: Lock %s was not acquired at startup; exiting. Check the earlier '
-                    'errors for the cause and restart this beat',
-                    self.lock_key,
-                )
-                self.exit_code = 1
-                raise SystemExit(self.exit_code)
-
             logger.debug('beat: Extending lock...')
             try:
                 self.lock.extend(int(self.lock_timeout), replace_ttl=True)
@@ -737,8 +728,8 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
     """
     Attempt to acquire lock on startup
 
-    Celery will squash any exceptions raised here. If one is raised
-    scheduler.lock will be None while scheduler.lock_key is set
+    Celery logs and swallows any Exception raised here, then starts ticking.
+    SystemExit is not an Exception, so it stops beat
     """
     scheduler = sender.scheduler
     if not isinstance(scheduler, RedBeatScheduler):
@@ -752,13 +743,21 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
         return
 
     logger.debug('beat: Acquiring lock...')
-    redis_client = get_redis(scheduler.app)
-
-    lock = redis_client.lock(
-        scheduler.lock_key,
-        timeout=scheduler.lock_timeout,
-        sleep=scheduler.max_interval,
-    )
-    lock.acquire()
+    try:
+        redis_client = get_redis(scheduler.app)
+        lock = redis_client.lock(
+            scheduler.lock_key,
+            timeout=scheduler.lock_timeout,
+            sleep=scheduler.max_interval,
+        )
+        lock.acquire()
+    except Exception as exc:
+        logger.error(
+            'beat: Could not acquire lock %s: %s: %s; exiting. Restart this beat to try again',
+            scheduler.lock_key,
+            type(exc).__name__,
+            exc,
+        )
+        raise SystemExit(1) from exc
     logger.info('beat: Acquired lock')
     scheduler.lock = lock

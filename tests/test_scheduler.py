@@ -283,11 +283,8 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
     def test_lock_acquisition_failed_during_startup(self):
         self.s.lock_key = 'lock-key'
         self.s.lock = None
-        with self.assertLogs('celery.beat', level='ERROR'):
-            with self.assertRaises(SystemExit) as exit:
-                self.s.tick()
-        self.assertEqual(exit.exception.code, 1)
-        self.assertEqual(self.s.exit_code, 1)
+        with self.assertRaises(AttributeError):
+            self.s.tick()
 
 
 class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
@@ -879,10 +876,16 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
         acquire_distributed_beat_lock(self.sender)
         self.assertTrue(self.s.lock.owned())
 
-    def test_connection_error(self):
+    def test_connection_error_logs_the_cause_and_exits(self):
         self.redis_server.connected = False
-        with self.assertRaises(ConnectionError):
-            acquire_distributed_beat_lock(self.sender)
+        with self.assertLogs('celery.beat', level='ERROR') as logs:
+            with self.assertRaises(SystemExit) as exit:
+                acquire_distributed_beat_lock(self.sender)
+
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(1, len(logs.output))
+        self.assertIn('ConnectionError', logs.output[0])
+        self.assertIsNone(self.s.lock)
 
     def test_tick_extends_lock(self):
         acquire_distributed_beat_lock(self.sender)
@@ -965,18 +968,20 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
         self.assertIsNone(logs.records[0].exc_info)
 
     def test_beat_service_exits_non_zero_when_the_lock_was_not_acquired_at_startup(self):
-        # celery swallows what beat_init receivers raise, so beat starts without the lock
         service = Service(app=self.app)
         service.__dict__['scheduler'] = self.s
 
         with patch('redis.lock.Lock.acquire', side_effect=ConnectionError('closed')):
-            with self.assertLogs('celery.beat', level='ERROR') as logs:
-                with self.assertRaises(SystemExit) as exit:
-                    service.start()
+            with patch.object(self.s, 'tick') as tick:
+                with self.assertLogs('celery', level='ERROR') as logs:
+                    with self.assertRaises(SystemExit) as exit:
+                        service.start()
 
+        tick.assert_not_called()
         self.assertEqual(exit.exception.code, 1)
         self.assertEqual(1, len(logs.output))
         self.assertIn(self.s.lock_key, logs.output[0])
+        self.assertIn('ConnectionError: closed', logs.output[0])
         self.assertIsNone(logs.records[0].exc_info)
 
 

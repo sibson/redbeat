@@ -186,10 +186,11 @@ sequenceDiagram
     Note over A: exits 1 through the lost-lock path in Tick
 ```
 
-Celery logs and swallows exceptions raised by `beat_init` receivers, so
-`scheduler.lock` can still be `None` when ticking starts. The first tick
-then logs an error and exits 1 the same way the lost-lock path does, so a
-beat never schedules without the lock.
+Celery logs and swallows any `Exception` a `beat_init` receiver raises, then
+starts ticking. So when the acquire fails, at startup or while a standby is
+waiting, `acquire_distributed_beat_lock` logs one error and raises
+`SystemExit(1)`, which Celery does not catch: beat exits before its first
+tick, without calling `close()`.
 
 ## Connections
 
