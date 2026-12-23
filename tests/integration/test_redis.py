@@ -106,12 +106,11 @@ class RealRedisBehaviour:
         static = {'static': {'task': 'tasks.static', 'schedule': 60}}
         with_static = self.make_app(redbeat_key_prefix=prefix, beat_schedule=static)
         first = self.locked_scheduler(with_static)
-        first.tick()
         key = RedBeatSchedulerEntry.generate_key(with_static, 'static')
         self.assertTrue(self.client.exists(key))
 
         first.close()
-        self.locked_scheduler(self.make_app(redbeat_key_prefix=prefix)).tick()
+        self.locked_scheduler(self.make_app(redbeat_key_prefix=prefix))
 
         self.assertFalse(self.client.exists(key))
         self.assertEqual(self.client.smembers(ensure_conf(self.app).statics_key), set())

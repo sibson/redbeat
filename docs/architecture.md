@@ -101,19 +101,21 @@ sequenceDiagram
     S->>R: eviction check
     B->>S: beat_init signal
     S->>R: lock.acquire(), standbys block here, polling every max_interval
-    B->>S: first tick()
-    S->>R: extend lock, then setup_schedule(): reconcile beat_schedule, write entries
-    loop every later tick
+    S->>R: setup_schedule(): reconcile beat_schedule, write entries
+    loop every tick
         B->>S: tick()
     end
 ```
 
 Constructing a scheduler never writes `beat_schedule`: `__init__` forces
-`lazy=True`, and the first `tick()` runs `setup_schedule()`. So the startup
-checks abort before anything is written, and a standby leaves the active
-beat's entries alone until it takes over. The install is in `tick()`, not in
-the `beat_init` receiver, because Celery swallows what receivers raise; from
-`tick()` a failed install stops beat and releases the lock.
+`lazy=True`, and `acquire_distributed_beat_lock` runs `setup_schedule()` once
+it holds the lock. So the startup checks abort before anything is written,
+and a standby leaves the active beat's entries alone until it takes over.
+
+Celery swallows any `Exception` a `beat_init` receiver raises, so a failed
+install logs an error and raises `SystemExit(1)`, which stops beat before its
+first tick. `close()` does not run on that path, so the receiver releases the
+lock itself.
 
 When `result_expires` is set and the result backend cannot expire results
 itself, Celery adds a `celery.backend_cleanup` entry through a separate call

@@ -1018,8 +1018,8 @@ class test_key_expiry_check_at_startup(RedBeatCase):
 
 
 class test_RedBeatScheduler_setup_schedule_deferred_until_lock(RedBeatCase):
-    # lazy=False is what celery's get_scheduler() passes. A test that omits it
-    # cannot catch a scheduler that only setdefault()s lazy
+    # Pass lazy=False, as celery does for the ticking scheduler. A test that omits
+    # it cannot catch a scheduler that only setdefault()s lazy
 
     def test_construction_does_not_install_static_schedule(self):
         conf = ensure_conf(self.app)
@@ -1030,14 +1030,13 @@ class test_RedBeatScheduler_setup_schedule_deferred_until_lock(RedBeatCase):
         redis = self.app.redbeat_redis
         self.assertEqual(redis.smembers(conf.statics_key), set())
 
-    def test_first_tick_installs_static_schedule_when_lock_disabled(self):
+    def test_beat_init_installs_static_schedule_when_lock_disabled(self):
         conf = ensure_conf(self.app)
         conf.schedule = {'task-old': {'task': 'old', 'schedule': mocked_schedule(60)}}
         scheduler = RedBeatScheduler(app=self.app, lazy=False)
         scheduler.lock_key = None
 
         acquire_distributed_beat_lock(Mock(scheduler=scheduler))
-        scheduler.tick()
 
         self.assertIsNone(scheduler.lock)
         self.assertEqual(self.app.redbeat_redis.smembers(conf.statics_key), {'task-old'})
@@ -1050,7 +1049,6 @@ class test_RedBeatScheduler_setup_schedule_deferred_until_lock(RedBeatCase):
         conf.schedule = {'task-old': {'task': 'old', 'schedule': mocked_schedule(60)}}
         winner = RedBeatScheduler(app=self.app, lazy=False)
         acquire_distributed_beat_lock(Mock(scheduler=winner))
-        winner.tick()
         self.assertEqual(redis.smembers(statics_key), {'task-old'})
 
         # the loser is only constructed: its beat_init would block in lock.acquire()
@@ -1061,7 +1059,7 @@ class test_RedBeatScheduler_setup_schedule_deferred_until_lock(RedBeatCase):
         self.assertIsNone(loser.lock)
         self.assertEqual(redis.smembers(statics_key), {'task-old'})
 
-    def test_service_defers_schedule_until_the_first_tick(self):
+    def test_service_defers_schedule_until_beat_init(self):
         # Service.start() resolves .scheduler before it sends beat_init
         from celery.signals import beat_init
 
@@ -1076,16 +1074,39 @@ class test_RedBeatScheduler_setup_schedule_deferred_until_lock(RedBeatCase):
 
         beat_init.send(sender=service)
         self.assertIsNotNone(scheduler.lock)
-        scheduler.tick()
-
         self.assertEqual(redis.smembers(conf.statics_key), {'task-old'})
 
-    def test_failed_install_stops_beat_and_releases_the_lock(self):
+    def start_with_failing_install(self, error):
         service = Service(app=self.app, scheduler_cls=RedBeatScheduler)
+        scheduler = service.scheduler
 
-        with patch.object(RedBeatScheduler, 'setup_schedule', side_effect=TypeError('bad entry')):
-            with patch('celery.beat.time.sleep', side_effect=KeyboardInterrupt):
-                with self.assertRaisesRegex(TypeError, 'bad entry'):
-                    service.start()
+        with patch.object(scheduler, 'setup_schedule', side_effect=error):
+            with patch.object(scheduler, 'tick', side_effect=KeyboardInterrupt) as tick:
+                with self.assertLogs('celery.beat', level='WARNING') as logs:
+                    with self.assertRaises(SystemExit) as exit:
+                        service.start()
 
+        tick.assert_not_called()
+        self.assertEqual(exit.exception.code, 1)
+        return logs
+
+    def test_failed_install_stops_beat_and_releases_the_lock(self):
+        logs = self.start_with_failing_install(TypeError('bad entry'))
+
+        self.assertEqual(1, len(logs.output))
+        self.assertIn('bad entry', logs.output[0])
         self.assertIsNone(self.app.redbeat_redis.get(ensure_conf(self.app).lock_key))
+
+    def test_failed_install_stops_beat_when_lock_disabled(self):
+        ensure_conf(self.app).lock_key = None
+
+        logs = self.start_with_failing_install(TypeError('bad entry'))
+
+        self.assertEqual(1, len(logs.output))
+
+    def test_failed_install_stops_beat_when_the_lock_cannot_be_released(self):
+        with patch('redis.lock.Lock.release', side_effect=ConnectionError('closed')):
+            logs = self.start_with_failing_install(ConnectionError('closed'))
+
+        self.assertEqual(2, len(logs.output))
+        self.assertIn(ensure_conf(self.app).lock_key, logs.output[1])
