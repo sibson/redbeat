@@ -17,6 +17,12 @@ is unusually cheap to reproduce against: `tests/basecase.py` gives you a
 `RedBeatCase` backed by `fakeredis`, so confirming a scheduling bug takes a
 file and no infrastructure.
 
+## Release
+
+Blockers: issues and PRs in milestone `Next release`. Milestone `Later` means
+the maintainer decided it is not in the next release; no milestone means not
+decided. Put the reason on the issue or PR.
+
 ## Step 1: versions to pull out
 
 redbeat, celery, python and redis versions.

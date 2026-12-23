@@ -8,9 +8,8 @@ die() {
 }
 
 case ${1:-} in
-point) bump=stable ;;
-minor | major) bump=$1 ;;
-*) die "usage: release.sh point|minor|major" ;;
+stable | minor | major) bump=$1 ;;
+*) die "usage: release.sh stable|minor|major" ;;
 esac
 
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "not on main"

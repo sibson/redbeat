@@ -26,15 +26,22 @@ The suite flushes the servers it points at: never point its
 
 From an up-to-date, clean `main`:
 
-1. `make release-point` for the version `main` is heading to, or
-   `make release-minor` or `make release-major` for a larger one. It opens a pull
-   request with two commits. The first sets the version in `pyproject.toml`
-   and folds `changes.d/` into `CHANGES.txt` (preview with
-   `make release-preview`); the second moves on to the next `.dev0`. The pull
-   request lands as a merge commit once CI passes. Do not squash it: the first
-   commit is the one that gets tagged.
+1. `make release` releases the version `main` is heading to: `2.5.0.dev0`
+   becomes 2.5.0. It opens a pull request with two commits. The first sets the
+   version in `pyproject.toml` and folds `changes.d/` into `CHANGES.txt`
+   (preview with `make release-preview`); the second moves on to the next
+   `.dev0`. The pull request lands as a merge commit once CI passes. Do not
+   squash it: the first commit is the one that gets tagged.
 1. `make release-tag` after that merge. It tags the release commit, and the
    tag makes `publish.yml` upload to PyPI and create the GitHub release.
+1. Rename the `Next release` milestone to the version, close it, and create a
+   new `Next release`.
 
 Between releases `main` carries `X.Y.Z.dev0`, where `X.Y.Z` is the lowest
-version the next release can have.
+version the next release can have. `make release-minor` and
+`make release-major` bump past that version: from `2.5.1.dev0` they release
+2.6.0 and 3.0.0.
+
+What must land first is in the
+[`Next release` milestone](https://github.com/sibson/redbeat/milestones);
+`Later` holds what was decided against for that release.
