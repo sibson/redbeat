@@ -18,7 +18,6 @@ from celery.schedules import maybe_schedule
 from celery.signals import beat_init
 from celery.utils.log import get_logger
 from celery.utils.time import humanize_seconds
-from kombu.utils.objects import cached_property
 from kombu.utils.url import maybe_sanitize_url, url_to_parts
 from redis import Redis
 from redis.sentinel import MasterNotFoundError, Sentinel
@@ -674,18 +673,12 @@ class RedBeatScheduler(Scheduler):
                 result = self.apply_async(entry, **kwargs)
             except Exception as exc:
                 logger.exception('Scheduler: Message Error: %s', exc)
-                self._revive_dead_producer()
             else:
                 if result and hasattr(result, 'id'):
                     logger.debug('Scheduler: %s sent. id->%s', entry.task, result.id)
                 else:
                     logger.debug('Scheduler: %s sent.', entry.task)
         return next_time_to_run
-
-    def _revive_dead_producer(self):
-        if not self.connection.connected:
-            self.connection.collect()
-            self.producer.revive(self.connection)
 
     def tick(self, min=min, **kwargs):
         if self.lock_key:
@@ -704,7 +697,7 @@ class RedBeatScheduler(Scheduler):
         remaining_times = []
         try:
             for entry in self.schedule.values():
-                next_time_to_run = self.maybe_due(entry, **self._maybe_due_kwargs)
+                next_time_to_run = self.maybe_due(entry, producer=self.producer)
                 if next_time_to_run:
                     remaining_times.append(next_time_to_run)
         except RuntimeError:
@@ -738,11 +731,6 @@ class RedBeatScheduler(Scheduler):
         for finding in self.key_expiry_findings:
             info.append('       . WARNING -> {}'.format(finding))
         return '\n'.join(info)
-
-    @cached_property
-    def _maybe_due_kwargs(self):
-        """handle rename of publisher to producer"""
-        return {'producer': self.producer}
 
 
 @beat_init.connect

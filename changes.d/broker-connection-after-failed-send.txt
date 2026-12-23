@@ -1,4 +1,0 @@
-bugfix, beat reconnects to the broker after a send fails on a dead
-connection. On AMQP brokers with `task_publish_retry` off, or with
-`max_retries` 0 in `task_publish_retry_policy`, every later send failed until
-beat was restarted. The run whose send failed is still lost

@@ -10,7 +10,6 @@ from celery.beat import DEFAULT_MAX_INTERVAL, Service
 from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
-from kombu.exceptions import OperationalError
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
 from redis.exceptions import ConnectionError
@@ -286,46 +285,6 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         self.s.lock = None
         with self.assertRaises(AttributeError):
             self.s.tick()
-
-    def test_failed_dispatch_on_a_dead_connection_reconnects_for_the_next_one(self):
-        self.app.conf.task_publish_retry = False
-        self.s.send_task = self.app.send_task
-        entry = self.create_entry(name='now', s=due_now).save()
-        connection = self.s.connection
-        dead = connection.default_channel
-
-        with patch.object(connection.transport, 'verify_connection', return_value=False):
-            with patch.object(self.s.producer, 'publish', side_effect=OSError('reset')):
-                self.s.producer.revive(dead)
-                self.s.maybe_due(entry, **self.s._maybe_due_kwargs)
-
-        with patch.object(type(dead), 'basic_publish', autospec=True) as publish:
-            self.s.maybe_due(entry, **self.s._maybe_due_kwargs)
-
-        publish.assert_called_once()
-        self.assertIsNot(publish.call_args.args[0], dead)
-
-    def test_failed_dispatch_keeps_a_live_connection(self):
-        entry = self.create_entry(name='now', s=due_now).save()
-        channel = self.s.connection.default_channel
-
-        with patch.object(self.s, 'send_task', side_effect=OSError('not the broker')):
-            self.s.maybe_due(entry, **self.s._maybe_due_kwargs)
-
-        self.assertIs(self.s.connection.default_channel, channel)
-
-    def test_failed_dispatch_does_not_wait_for_the_broker(self):
-        entry = self.create_entry(name='now', s=due_now).save()
-        self.s.producer
-        self.s.connection.release()
-
-        with patch.object(self.s, 'send_task', side_effect=OperationalError('down')):
-            self.s.maybe_due(entry, **self.s._maybe_due_kwargs)
-
-        with patch.object(self.s, '_ensure_connected') as wait_for_broker:
-            self.s._maybe_due_kwargs
-
-        wait_for_broker.assert_not_called()
 
 
 class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):

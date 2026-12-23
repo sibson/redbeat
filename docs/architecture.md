@@ -197,11 +197,6 @@ Backend choice is in `get_redis()`; user setup is in
 
 - Every client `get_redis()` builds must set `decode_responses=True`:
   members and statics are compared as `str` with `beat_schedule` names.
-- Celery caches one broker connection and producer for the life of beat. When
-  a send fails, `maybe_due` resets the producer if its connection is dead, so
-  the next send reconnects. Do not drop the cached `producer` instead:
-  rebuilding it waits for the broker inside `tick()`, up to
-  `broker_connection_max_retries` attempts, while the lock expires.
 - `retry_period` wraps only direct method calls in `RetryingConnection`.
   `pipeline()`, `lock()` and `register_script()` return real redis-py
   objects, so their commands get only redis-py's own retry. How
