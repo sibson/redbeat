@@ -142,7 +142,6 @@ docs = [
 [package.dev-dependencies]
 dev = [
     { name = "black" },
-    { name = "celery-redbeat", extra = ["docs"] },
     { name = "fakeredis", extra = ["lua"] },
     { name = "flake8" },
     { name = "flake8-black" },
@@ -164,7 +163,6 @@ provides-extras = ["docs"]
 [package.metadata.requires-dev]
 dev = [
     { name = "black" },
-    { name = "celery-redbeat", extras = ["docs"] },
     { name = "fakeredis", extras = ["lua"], specifier = ">=2.27.0" },
     { name = "flake8" },
     { name = "flake8-black" },
