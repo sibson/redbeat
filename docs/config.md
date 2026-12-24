@@ -53,74 +53,53 @@ Keys are the prefix joined directly to a name, so the defaults give
 
 ## `redbeat_lock_key`
 
-Key used to ensure only a single beat instance runs at a time,
-defaults to `'<redbeat_key_prefix>:lock'`. A value that does not start
-with the prefix has it prepended.
+Key of the lock that lets only one beat send tasks at a time, defaults to
+`<redbeat_key_prefix>:lock`. A value that does not start with the prefix has it
+prepended. Set it to `None` to disable the lock.
 
 ## `redbeat_key_expiry_check`
 
-What RedBeat does at startup when it finds Redis configured to evict its
-keys, see [requirements](#redis-requirements) below. One of:
+What RedBeat does at startup when Redis is configured to
+[evict its keys](#redis-requirements), or when it cannot read that configuration
+because the provider disables or renames `CONFIG`:
 
-- `'ignore'`: Skip the check, and the one command it costs.
-- `'warn'`: Log any finding at `WARNING`.
-- `'error'`: Log any finding at `ERROR`. The default.
-- `'raise'`: Log any finding at `ERROR`, then refuse to start. Also refuses to start
-  when the policy cannot be read at all, see [requirements](#redis-requirements) below.
+| Value | Evicting policy | Policy unreadable |
+| --- | --- | --- |
+| `'ignore'` | not checked | not checked |
+| `'warn'` | log at `WARNING` | log at `WARNING` |
+| `'error'` (default) | log at `ERROR` | log at `WARNING` |
+| `'raise'` | log at `ERROR`, refuse to start | refuse to start |
 
 !!! note "New in 2.5.0"
 
 ## `redbeat_lock_timeout`
 
-Unless refreshed the lock will expire after this time, in seconds.
-
-Defaults to five times [`beat_max_loop_interval`][beat_max_loop_interval], so `1500` seconds
-(`25` minutes) with Celery's default loop interval of `300` seconds.
-
-!!! warning
-    `redbeat_lock_timeout` must be comfortably greater than
-    [`beat_max_loop_interval`][beat_max_loop_interval].
+Seconds until the lock expires unless beat extends it. Defaults to five times
+[`beat_max_loop_interval`][beat_max_loop_interval], so `1500` seconds with
+Celery's default interval of `300`.
 
 Beat extends the lock at the start of every tick, then sleeps for up to
-`beat_max_loop_interval` seconds before the next tick. The time between
-two extensions is therefore that sleep plus however long the tick itself
-took, plus any network or process stall. If the lock expires in that gap,
-the next extension fails and beat exits; see
-[High Availability](#high-availability).
-A timeout equal to, or smaller than, the loop interval leaves no room for
-any of that, so beat refuses to start with `ImproperlyConfigured` when the
-lock is enabled. The startup banner reports the margin between the two.
+`beat_max_loop_interval` before the next one. The difference between the two
+settings is the margin for the tick itself and for any stall: a beat that
+overruns it loses the lock and exits. Keep the margin well above your slowest
+tick. The startup banner shows it, and beat refuses to start with
+`ImproperlyConfigured` when it is zero or negative.
 
-**Tuning.** The difference between `redbeat_lock_timeout` and
-`beat_max_loop_interval` is your margin: how late a tick can run before the
-active beat loses its lock. The timeout itself bounds your failover window:
-when the active beat dies without releasing the lock, standby instances
-cannot take over until it expires, and they retry acquiring it only once every
-`beat_max_loop_interval` seconds. A larger timeout tolerates slow ticks and
-stalls; a smaller one fails over sooner.
-
-Keep the margin well above your slowest tick. A deployment with only `15`
-seconds of margin (timeout `45`, loop interval `30`) reported beat exiting
-with `LockNotOwnedError` roughly every 46 minutes, see [issue #230][issue-230].
+A larger timeout tolerates longer stalls. A smaller one fails over sooner.
 
 ## High Availability
 
-Redbeat use a lock in redis to prevent multiple node running.
-You can safely start multiple nodes as backup, when the running node fails or
-experience network problems, within `redbeat_lock_timeout` plus
-`beat_max_loop_interval` seconds another node will acquire the lock and start
-running (see [Tuning](#redbeat_lock_timeout)).
+Start beat on as many machines as you like with the same Redis and key prefix.
+One holds the lock and sends tasks. The others wait, and retry the lock every
+`beat_max_loop_interval` seconds.
 
-When the previous holder resumes, it notices at its next tick that it
-no longer holds the lock, logs an error naming the lock key, and exits with
-status 1. Run beat under systemd, supervisord or similar so it is restarted as
-a backup node.
-
-[broker_url]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_url
-[broker_use_ssl]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_use_ssl
-[broker_transport_options]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_transport_options
-[beat_max_loop_interval]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-beat_max_loop_interval
-[issue-230]: https://github.com/sibson/redbeat/issues/230
+- A beat that shuts down cleanly releases the lock, and a standby takes over at
+  its next retry.
+- When a beat dies or loses its connection, a standby takes over within
+  `redbeat_lock_timeout` plus `beat_max_loop_interval` seconds.
+- A beat that finds it has lost the lock logs an error naming the lock key and
+  exits with status 1. Run beat under systemd, supervisord or similar, so it
+  restarts as a standby.
 
 ## Sentinel support
 
@@ -175,12 +154,6 @@ password, username and `db` from the first one; a port defaults to
 `26379`. Settings in `REDBEAT_REDIS_OPTIONS` take precedence over the
 URL. `master_name` is accepted as a synonym for `service_name`.
 
-Until the first release after 2027-01-27 RedBeat will still fall back to `BROKER_URL` and
-`BROKER_TRANSPORT_OPTIONS` when the `REDBEAT_*` settings are not
-given, but that fallback is deprecated: `BROKER_TRANSPORT_OPTIONS`
-belongs to the broker and mixes in settings (`visibility_timeout`, ...)
-that have no meaning for RedBeat's redis connection.
-
 ## Redis Cluster support
 
 The redis connection can use a Redis cluster:
@@ -206,48 +179,27 @@ Some notes about the configuration:
 
 ## Redis requirements
 
-RedBeat's keys are the schedule, not a cache of it. Nothing recreates them:
-an entry whose hash disappears stops running, and RedBeat notices only when
-beat next loads the entry, at or shortly before its due time, and logs
+RedBeat's keys are the schedule, not a cache of it, so Redis must never evict or
+expire them. Entries defined in `beat_schedule` come back at the next beat
+restart. Entries created through the API are gone for good. Beat notices a lost
+entry only when it next loads it, and logs
 
 ```text
 beat: Failed to load redbeat:some-task, removing; its hash is gone, which
 usually means Redis evicted or expired it
 ```
 
-Entries defined in `beat_schedule` come back at the next beat restart;
-entries created through the API are gone for good. So RedBeat's keys must
-never expire, and the Redis holding them must never evict them.
+With `maxmemory` set, an `allkeys-*` `maxmemory-policy` lets Redis evict any key.
+Use `noeviction`, and give RedBeat its own Redis instance if the shared one has
+to evict: the policy covers the whole instance, so a separate database does not
+help. The `volatile-*` policies are safe, because the lock is the only RedBeat key
+with an expiry.
 
-With `maxmemory` set and a `maxmemory-policy` in the `allkeys-*` family,
-Redis may drop any key once memory runs short, the schedule included. Use the
-`noeviction` policy, on a Redis instance of RedBeat's own if the shared one
-has to evict. A separate database on the same instance does not help, because
-`maxmemory` and its policy apply to the whole instance. The `volatile-*`
-policies only drop keys carrying an expiry, and the only expiry RedBeat sets
-is on `redbeat::lock`, which is supposed to expire, that is what releases the
-lock when a beat process dies.
+Beat checks the policy when it starts, see
+[`redbeat_key_expiry_check`](#redbeat_key_expiry_check). A program that only
+creates entries through the API never runs the check.
 
-At startup RedBeat reads `maxmemory-policy` and reports an evicting one,
-in the log and in the beat banner, under the control of
-`redbeat_key_expiry_check` above. That single `CONFIG GET` is the whole
-check: RedBeat does not read back the expiry on its own keys, which would
-mean a round trip per entry on every start. If something in your deployment
-applies expiries to `redbeat:*`, look for them yourself:
-
-```bash
-redis-cli --scan --pattern 'redbeat:*' | while read key; do
-    ttl=$(redis-cli ttl "$key")
-    test "$ttl" -ge 0 && echo "$key expires in ${ttl}s"
-done
-```
-
-Several managed Redis offerings disable or rename `CONFIG`. RedBeat logs a
-warning that it could not read the policy and starts anyway, since a server
-it cannot ask is not a server it calls unsafe. Under `'raise'` it refuses
-to start instead: asking RedBeat to be strict about eviction is asking it to
-be strict about not knowing. Check `maxmemory-policy` through the provider
-console, and use one of the other modes if it cannot be read from RedBeat.
-
-Programs that create entries through the API without running beat never reach
-the check, since it runs when the scheduler is built.
+[broker_url]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_url
+[broker_use_ssl]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_use_ssl
+[broker_transport_options]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_transport_options
+[beat_max_loop_interval]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-beat_max_loop_interval

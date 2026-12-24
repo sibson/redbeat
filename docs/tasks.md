@@ -1,7 +1,12 @@
 # Creating Tasks
 
-You can use Celery's usual way to define static tasks or you can insert tasks
-directly into Redis. The config option is called [`beat_schedule`][beat_schedule], e.g.:
+There are three ways to create a task: Celery's `beat_schedule` setting, the
+Python API, and writing to Redis from any language.
+
+## In `beat_schedule`
+
+Beat installs the entries of Celery's [`beat_schedule`][beat_schedule] setting
+when it starts:
 
 ```python
 app.conf.beat_schedule = {
@@ -13,8 +18,11 @@ app.conf.beat_schedule = {
 }
 ```
 
-The easiest way to insert tasks from Python is to use `RedBeatSchedulerEntry()`,
-where `app` is your Celery application:
+[beat_schedule]: http://docs.celeryproject.org/en/4.0/userguide/periodic-tasks.html#beat-entries
+
+## From Python
+
+Save a `RedBeatSchedulerEntry`, where `app` is your Celery application:
 
 ```python
 from celery.schedules import schedule
@@ -29,31 +37,50 @@ RedBeat stores interval, crontab and `redbeat.schedules.rrule` schedules.
 Any other schedule (`solar`, for one) raises `TypeError` in `save()`, and a
 schedule's `nowfun` is not stored.
 
-Alternatively, you can insert directly into Redis by creating a new hash with
-a key of `<redbeat_key_prefix>task-name` (`redbeat:task-name` by default).
-It should contain a single field `definition` which is a JSON blob with the
-task details. Its `name` must be the key without the prefix.
+A new interval or crontab entry first runs at its next occurrence, not
+immediately.
 
-Assuming your `redbeat_key_prefix` config values is set to `'redbeat:'`
-(default) you will also need to insert the new task into the schedule with:
+## From any language
 
-```text
-zadd redbeat::schedule 0 redbeat:task-name
+Write the entry's hash, then add its key to the schedule:
+
+```console
+redis-cli hset redbeat:task-name definition '{"name": "task-name", "task": "tasks.some_task", "schedule": {"__type__": "interval", "every": 60, "relative": false}}'
+redis-cli zadd redbeat::schedule 0 redbeat:task-name
 ```
 
-The member is the entry's full key, prefix included. A member with no hash
-behind it is dropped when beat next loads it
-([Redis requirements](config.md#redis-requirements)).
+Both keys start with [`redbeat_key_prefix`](config.md#redbeat_key_prefix), here
+the default `redbeat:`. The hash key, the sorted-set member and the prefix plus
+`name` must all be the same string.
 
-The score is the next time the task should run formatted as a UNIX timestamp.
-Beat uses it only to decide when to look at the entry; see
-[Architecture](architecture.md#due-time-and-score).
+The score tells Beat when to look at the entry, as a UNIX timestamp. An entry
+created this way has never run, so Beat sends it as soon as it looks, then
+follows the schedule. To wait for the first occurrence instead, create the entry
+from Python.
 
-A task inserted this way has no `last_run_at`, so Beat runs it as soon as it
-looks at the entry, then follows the schedule. To wait for the first occurrence
-instead, create the entry from Python.
+`definition` is JSON:
 
-[beat_schedule]: http://docs.celeryproject.org/en/4.0/userguide/periodic-tasks.html#beat-entries
+```json
+{
+    "name": "task-name",
+    "task": "tasks.some_task",
+    "schedule": {"__type__": "crontab", "minute": "5", "day_of_week": "monday"},
+    "args": ["param1", "param2"],
+    "kwargs": {"max_targets": 100},
+    "options": {"queue": "my_queue"},
+    "enabled": true
+}
+```
+
+`args`, `kwargs`, `options` and `enabled` are optional. `schedule` is one of:
+
+| `__type__` | Fields |
+| --- | --- |
+| `interval` | `every`, in seconds, and `relative`. Both are required. |
+| `crontab` | `minute`, `hour`, `day_of_week`, `day_of_month` and `month_of_year`, as strings. Each defaults to `*`. |
+| `rrule` | `freq` (`"DAILY"`, `"MONTHLY"`, ...) and any other [`dateutil.rrule`][rrule] argument. `dtstart` and `until` are UNIX timestamps. Always set `dtstart`: without it the rule starts over from the current time whenever Beat loads the entry. |
+
+[rrule]: https://dateutil.readthedocs.io/en/stable/rrule.html
 
 ## Listing Tasks
 
@@ -120,8 +147,6 @@ Load the entry rather than constructing a new one: a new
 `RedBeatSchedulerEntry` has `last_run_at` set to now, so saving it over an
 existing entry keeps the stored metadata but scores the entry from now. For
 an interval schedule that moves the next run to one full interval from now.
-A new interval or crontab entry likewise first runs at its next occurrence,
-not immediately.
 
 ## Resetting the last run time
 
@@ -143,8 +168,7 @@ entry.reschedule(last_run_at=app.now())
 
 ## Metadata
 
-Applications may also want to manipulate the task metadata to have more control over when a task runs.
-The `meta` field of the entry's hash contains a JSON blob as follows:
+The `meta` field of an entry's hash holds its run history:
 
 ```json
 {
@@ -163,12 +187,10 @@ The `meta` field of the entry's hash contains a JSON blob as follows:
 }
 ```
 
-For instance by default `last_run_at` corresponds to when Beat dispatched the task, but depending on queue latency it might not run immediately, but the application could update the metadata with
-the actual run time, allowing intervals to be relative to last execution rather than last dispatch.
-
-Writing `meta` directly does not move the entry's score, so Beat acts on the
-new `last_run_at` only once the old score comes due;
-`reschedule(last_run_at=...)` writes both.
+`last_run_at` is when Beat sent the task. A task can set it to when it ran, so
+that an interval counts from the last execution instead. Use
+`reschedule(last_run_at=...)` for that: writing `meta` directly does not move the
+entry's score, so Beat acts on it only once the old score comes due.
 
 ## Clearing Tasks
 
@@ -238,50 +260,3 @@ A JSON definition takes the same `"options"` key.
 [task-registration]: https://docs.celeryq.dev/en/stable/userguide/tasks.html
 [task_routes]: https://docs.celeryq.dev/en/stable/userguide/configuration.html#task-routes
 [beat-entry-fields]: https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html#available-fields
-
-## Interval
-
-An interval task is defined with JSON like:
-
-```json
-{
-    "name": "interval example",
-    "task": "tasks.every_5_seconds",
-    "schedule": {
-        "__type__": "interval",
-        "every": 5,
-        "relative": false
-    },
-    "args": ["param1", "param2"],
-    "kwargs": {"max_targets": 100},
-    "enabled": true
-}
-```
-
-`every` is in seconds, and `relative` is required. `args`, `kwargs` and
-`enabled` are optional.
-
-## Crontab
-
-A crontab task is defined with JSON like:
-
-```json
-{
-    "name": "crontab example",
-    "task": "tasks.daily",
-    "schedule": {
-        "__type__": "crontab",
-        "minute": "5",
-        "hour": "*",
-        "day_of_week": "monday",
-        "day_of_month": "*/7",
-        "month_of_year": "1-12"
-    },
-    "args": ["param1", "param2"],
-    "kwargs": {"max_targets": 100},
-    "enabled": true
-}
-```
-
-Each schedule field is optional and defaults to `*`. `args`, `kwargs` and
-`enabled` are optional.
