@@ -258,9 +258,10 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
             last_run_at=datetime.utcnow() - timedelta(seconds=1),
         ).save()
 
-        with patch.object(self.s, 'send_task') as send_task:
-            sleep = self.s.tick()
-            self.assert_sent(send_task, e)
+        with patch('redbeat.schedulers.time.monotonic', return_value=0):
+            with patch.object(self.s, 'send_task') as send_task:
+                sleep = self.s.tick()
+                self.assert_sent(send_task, e)
 
         self.assertEqual(sleep, 1.0)
 
@@ -295,6 +296,33 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
                 elapsed += max(0, delay)
 
         self.assertEqual(sent, [('first', 0), ('lookahead', 1), ('short', 2)])
+
+    def test_slow_publish_does_not_delay_an_entry_checked_earlier(self):
+        start = datetime(2030, 1, 1, tzinfo=pytz.utc)
+        elapsed = 0
+        self.app.now = lambda: start + timedelta(seconds=elapsed)
+
+        for task, period, last_run in [('fast', 2, -2), ('slow', 120, -120)]:
+            elapsed = last_run
+            self.create_entry(name=task, task=task, run_every=period).save()
+
+        self.s.max_interval = 60
+        sent = []
+
+        def publish(task, *args, **kwargs):
+            nonlocal elapsed
+            sent.append((task, elapsed))
+            if task == 'slow':
+                elapsed += 3
+
+        elapsed = 0
+        with patch('redbeat.schedulers.time.monotonic', lambda: elapsed):
+            with patch.object(self.s, 'send_task', side_effect=publish):
+                for _ in range(2):
+                    delay = self.s.tick()
+                    elapsed += delay
+
+        self.assertEqual(sent, [('fast', 0), ('slow', 0), ('fast', 3)])
 
     @unittest.skipUnless(hasattr(time, 'tzset'), 'requires time.tzset')
     def test_unloaded_deadline_with_naive_utc_clock(self):

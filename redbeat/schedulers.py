@@ -6,6 +6,7 @@
 
 import json
 import ssl
+import time
 import warnings
 from datetime import MINYEAR, datetime, timezone
 from typing import Any
@@ -709,17 +710,20 @@ class RedBeatScheduler(Scheduler):
                 self.exit_code = 1
                 raise SystemExit(self.exit_code)
 
-        remaining_times = []
+        deadlines = []
         schedule = None
         try:
             schedule = self.schedule
             for entry in schedule.values():
+                checked_at = time.monotonic()
                 next_time_to_run = self.maybe_due(entry, **self._maybe_due_kwargs)
                 if next_time_to_run:
-                    remaining_times.append(next_time_to_run)
+                    deadlines.append(checked_at + next_time_to_run)
         except RuntimeError:
             logger.debug('beat: RuntimeError', exc_info=True)
 
+        ended_at = time.monotonic()
+        remaining_times = [max(0, deadline - ended_at) for deadline in deadlines]
         if isinstance(schedule, _ScheduleBatch) and schedule.next_unloaded_score is not None:
             now = self.app.now()
             delay = schedule.next_unloaded_score - to_timestamp(now) - now.microsecond / 1_000_000
