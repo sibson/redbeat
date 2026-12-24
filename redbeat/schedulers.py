@@ -21,6 +21,7 @@ from celery.utils.time import humanize_seconds
 from kombu.utils.objects import cached_property
 from kombu.utils.url import maybe_sanitize_url, url_to_parts
 from redis import Redis
+from redis.cluster import ClusterNode, RedisCluster
 from redis.sentinel import MasterNotFoundError, Sentinel
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_exponential
 
@@ -164,8 +165,6 @@ def get_redis(app=None):
 
     if not hasattr(app, REDBEAT_REDIS_KEY) or getattr(app, REDBEAT_REDIS_KEY) is None:
         if redis_options.get('cluster', False):
-            from redis.cluster import RedisCluster
-
             extras = {"decode_responses": True, **passthrough_options}
             connection = RedisCluster.from_url(conf.redis_url, **extras)
         elif (
@@ -177,13 +176,10 @@ def get_redis(app=None):
                 connection_kwargs['ssl'] = True
                 connection_kwargs.update(conf.redis_use_ssl)
 
-            username = redis_options.get('username')
-            if username is not None:
-                connection_kwargs['username'] = username
-
             sentinel = Sentinel(
                 redis_options['sentinels'],
                 socket_timeout=redis_options.get('socket_timeout'),
+                username=redis_options.get('username'),
                 password=redis_options.get('password'),
                 db=redis_options.get('db', 0),
                 decode_responses=True,
@@ -201,8 +197,6 @@ def get_redis(app=None):
             extras = {"decode_responses": True, **ssl_options, **connection_options}
             connection = Redis.from_url(conf.redis_url, **extras)
         elif conf.redis_url.startswith('redis-cluster'):
-            from redis.cluster import ClusterNode, RedisCluster
-
             startup_nodes = redis_options.get('startup_nodes') or [
                 {"host": "localhost", "port": 30001}
             ]
@@ -238,6 +232,7 @@ def clear_schedule(app):
     keys = [key for key in client.zrange(conf.schedule_key, 0, -1) if key not in statics]
     if keys:
         with client.pipeline() as pipe:
+            # RedisCluster pipelines reject a DEL of more than one key.
             for key in keys:
                 pipe.delete(key)
             pipe.zrem(conf.schedule_key, *keys)
@@ -513,22 +508,16 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             # rollback the update to total_run_count
             entry.total_run_count = self.total_run_count
 
-        meta = {
-            'last_run_at': entry.last_run_at,
-            'total_run_count': entry.total_run_count,
-        }
-
-        with get_redis(self.app).pipeline() as pipe:
-            pipe.hset(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
-            pipe.zadd(self.app.redbeat_conf.schedule_key, {entry.key: entry.score})
-            pipe.execute()
-
+        entry._save_meta()
         return entry
 
     __next__ = next = _next_instance
 
     def reschedule(self, last_run_at=None):
         self.last_run_at = last_run_at or self._default_now()
+        self._save_meta()
+
+    def _save_meta(self):
         meta = {
             'last_run_at': self.last_run_at,
             'total_run_count': self.total_run_count,

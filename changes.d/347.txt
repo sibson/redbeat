@@ -1,4 +1,3 @@
-bugfix, settings loaded under a namespace (config_from_object(..., namespace='CELERY'),
-as Django projects do) count as explicitly set: no false deprecation warnings for
-redbeat_redis_url and redbeat_redis_options, and redbeat_redis_options reach the redis
-client instead of being treated as inherited broker options, fixes #347
+bugfix, `redbeat_redis_url` and `redbeat_redis_options` are recognised when
+settings are loaded under a namespace, as Django projects do with
+`config_from_object(..., namespace='CELERY')`, fixes #347

@@ -1,3 +1,2 @@
-bugfix, `RedBeatSchedulerEntry.generate_key()` initializes the RedBeat
-configuration itself instead of raising AttributeError when nothing else
-in the process has touched RedBeat yet, fixes #345
+bugfix, `RedBeatSchedulerEntry.generate_key()` no longer raises
+`AttributeError` when called before anything else has used RedBeat, fixes #345

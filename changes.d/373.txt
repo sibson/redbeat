@@ -1,4 +1,2 @@
-bugfix, the client created for `redbeat_redis_options = {'cluster': True}`
-decodes responses like the other clients do. With bytes coming back, a static
-entry removed from `beat_schedule` stayed in the schedule and kept running,
-and `clear_schedule()` raised `TypeError`, fixes #373
+bugfix, with `redbeat_redis_options = {'cluster': True}`, a static entry
+removed from `beat_schedule` no longer keeps running, fixes #373

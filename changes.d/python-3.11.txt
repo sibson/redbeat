@@ -1,2 +1,2 @@
-BREAKING, require Python 3.11 or later; drop support for Python 3.9 and 3.10,
+breaking, require Python 3.11 or later; drop support for Python 3.9 and 3.10,
 which have reached end of life
