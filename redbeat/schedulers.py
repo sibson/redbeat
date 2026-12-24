@@ -513,22 +513,16 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             # rollback the update to total_run_count
             entry.total_run_count = self.total_run_count
 
-        meta = {
-            'last_run_at': entry.last_run_at,
-            'total_run_count': entry.total_run_count,
-        }
-
-        with get_redis(self.app).pipeline() as pipe:
-            pipe.hset(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
-            pipe.zadd(self.app.redbeat_conf.schedule_key, {entry.key: entry.score})
-            pipe.execute()
-
+        entry._save_meta()
         return entry
 
     __next__ = next = _next_instance
 
     def reschedule(self, last_run_at=None):
         self.last_run_at = last_run_at or self._default_now()
+        self._save_meta()
+
+    def _save_meta(self):
         meta = {
             'last_run_at': self.last_run_at,
             'total_run_count': self.total_run_count,
