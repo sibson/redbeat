@@ -8,15 +8,12 @@ die() {
 }
 
 git fetch --tags origin
-sha=$(git log -1 --no-merges --format=%H --grep='^Release [0-9.]*$' origin/main)
-[ -n "$sha" ] || die "no release commit on main; has the release PR merged, without a squash?"
-
-version=$(git show "$sha:pyproject.toml" | awk -F'"' '/^version = / { print $2; exit }')
-[ -n "$version" ] || die "no version in pyproject.toml at $sha"
-if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
-	die "v$version is already tagged; has the release PR merged, without a squash?"
-fi
+release=$(git log --no-merges --format='%H %s' origin/main | grep -m1 -E '^[^ ]+ Release [0-9.]+$') ||
+	die "no release commit on main; has the release PR merged, without a squash?"
+sha=${release%% *}
+version=${release##* }
 
 echo "tagging $sha as v$version"
-git tag -a "v$version" -m "Release $version" "$sha"
+git tag -a "v$version" -m "Release $version" "$sha" ||
+	die "v$version was not tagged; has the release PR merged, without a squash?"
 git push origin "v$version"
