@@ -10,8 +10,6 @@ from redbeat import RedBeatSchedulerEntry
 from redbeat.decoder import RedBeatJSONDecoder, from_timestamp, to_timestamp
 from tests.basecase import RedBeatCase
 
-CELERY_CONFIG_DEFAULT_KWARGS = {}
-
 
 class test_RedBeatEntry(RedBeatCase):
     def test_basic_save(self):
@@ -23,7 +21,7 @@ class test_RedBeatEntry(RedBeatCase):
             'task': 'tasks.test',
             'schedule': e.schedule,
             'args': None,
-            'kwargs': CELERY_CONFIG_DEFAULT_KWARGS,
+            'kwargs': {},
             'options': {},
             'enabled': True,
         }
@@ -176,7 +174,7 @@ class test_RedBeatEntry(RedBeatCase):
 
         key = entry.generate_key(app=self.app, name="mock_task_name")
 
-        self.assertEqual(key, "redbeat:mock_task_name")
+        self.assertEqual(key, "rb-tests:mock_task_name")
 
     def test_generate_key_without_prior_entry(self) -> None:
         key = RedBeatSchedulerEntry.generate_key(app=self.app, name="mock_task_name")
