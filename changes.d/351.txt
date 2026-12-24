@@ -1,0 +1,2 @@
+bugfix, beat no longer sleeps past the next due entry when publishing a task
+is slow, fixes #351

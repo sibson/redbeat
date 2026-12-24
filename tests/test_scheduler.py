@@ -1,4 +1,6 @@
+import os
 import ssl
+import time
 import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta
@@ -256,11 +258,82 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
             last_run_at=datetime.utcnow() - timedelta(seconds=1),
         ).save()
 
-        with patch.object(self.s, 'send_task') as send_task:
-            sleep = self.s.tick()
-            self.assert_sent(send_task, e)
+        with patch('redbeat.schedulers.time.monotonic', return_value=0):
+            with patch.object(self.s, 'send_task') as send_task:
+                sleep = self.s.tick()
+                self.assert_sent(send_task, e)
 
         self.assertEqual(sleep, 1.0)
+
+    def test_wakes_for_next_entry_when_lookahead_runs_during_tick(self):
+        start = datetime(2030, 1, 1, tzinfo=pytz.utc)
+        elapsed = 0
+        self.app.now = lambda: start + timedelta(seconds=elapsed)
+
+        for task, period, last_run in [
+            ('first', 120, -120),
+            ('lookahead', 120, -119),
+            ('short', 10, -8),
+        ]:
+            elapsed = last_run
+            self.create_entry(name=task, task=task, run_every=period).save()
+
+        self.s.max_interval = 60
+        sent = []
+
+        def publish(task, *args, **kwargs):
+            nonlocal elapsed
+            sent.append((task, elapsed))
+            if task == 'first':
+                elapsed += 1
+
+        elapsed = 0
+        with patch.object(self.s, 'send_task', side_effect=publish):
+            for _ in range(10):
+                delay = self.s.tick()
+                if any(task == 'short' for task, _ in sent):
+                    break
+                elapsed += max(0, delay)
+
+        self.assertEqual(sent, [('first', 0), ('lookahead', 1), ('short', 2)])
+
+    def test_slow_publish_does_not_delay_an_entry_checked_earlier(self):
+        start = datetime(2030, 1, 1, tzinfo=pytz.utc)
+        elapsed = 0
+        self.app.now = lambda: start + timedelta(seconds=elapsed)
+
+        for task, period, last_run in [('fast', 2, -2), ('slow', 120, -120)]:
+            elapsed = last_run
+            self.create_entry(name=task, task=task, run_every=period).save()
+
+        self.s.max_interval = 60
+        sent = []
+
+        def publish(task, *args, **kwargs):
+            nonlocal elapsed
+            sent.append((task, elapsed))
+            if task == 'slow':
+                elapsed += 3
+
+        elapsed = 0
+        with patch('redbeat.schedulers.time.monotonic', lambda: elapsed):
+            with patch.object(self.s, 'send_task', side_effect=publish):
+                for _ in range(2):
+                    delay = self.s.tick()
+                    elapsed += delay
+
+        self.assertEqual(sent, [('fast', 0), ('slow', 0), ('fast', 3)])
+
+    @unittest.skipUnless(hasattr(time, 'tzset'), 'requires time.tzset')
+    def test_unloaded_deadline_with_naive_utc_clock(self):
+        self.addCleanup(time.tzset)
+        with patch.dict(os.environ, TZ='EST5'):
+            time.tzset()
+            self.app.now = lambda: datetime(2030, 1, 1, microsecond=250000)
+            for name in ('first', 'second'):
+                self.create_entry(name=name, run_every=2).save()
+
+            self.assertEqual(self.s.tick(), 1.75)
 
     def test_old_static_entries_are_removed(self):
         redis = self.app.redbeat_redis
