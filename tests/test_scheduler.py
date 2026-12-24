@@ -490,6 +490,24 @@ class ClusterUrlRedBeatCase(AppCase):
             )
 
 
+class ClusterUrlWithoutStartupNodesCase(AppCase):
+    def setup(self):
+        pass
+
+    def test_connects_to_the_node_in_the_url(self):
+        for url, node in [
+            ('redis-cluster://192.168.1.1:7000/0', ('192.168.1.1', 7000)),
+            ('redis-cluster://192.168.1.1', ('192.168.1.1', 30001)),
+        ]:
+            with self.subTest(url=url):
+                self.setUp()
+                self.app.conf.update(redbeat_redis_url=url, redbeat_redis_options={})
+                with mock.patch('redis.cluster.RedisCluster') as redis_cluster:
+                    get_redis(app=self.app)
+                nodes = redis_cluster.call_args.kwargs['startup_nodes']
+                self.assertEqual([(n.host, n.port) for n in nodes], [node])
+
+
 class SentinelRedBeatCase(AppCase):
     config_dict = {
         'REDBEAT_KEY_PREFIX': 'rb-tests:',

@@ -200,9 +200,9 @@ REDBEAT_REDIS_OPTIONS = {
 Some notes about the configuration:
 
 - note the use of `redis-cluster` schema within the URL.
-- hostname and port are ignored within the actual URL. Redis Cluster
-  uses the `startup_nodes` option, and the remaining options are sent
-  as keyword arguments to `RedisCluster()`.
+- `startup_nodes` replaces the hostname and port in the URL. Everything else in
+  the URL is ignored, so set a password in the options. The remaining options
+  are sent as keyword arguments to `RedisCluster()`.
 
 ## Redis requirements
 

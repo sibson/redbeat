@@ -203,8 +203,9 @@ def get_redis(app=None):
         elif conf.redis_url.startswith('redis-cluster'):
             from redis.cluster import ClusterNode, RedisCluster
 
+            url = url_to_parts(conf.redis_url)
             startup_nodes = redis_options.get('startup_nodes') or [
-                {"host": "localhost", "port": 30001}
+                {"host": url.hostname or "localhost", "port": url.port or 30001}
             ]
             startup_nodes = [ClusterNode(node["host"], int(node["port"])) for node in startup_nodes]
 
