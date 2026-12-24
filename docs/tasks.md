@@ -219,43 +219,14 @@ hash and its place in the schedule.
 
 ## Queues and routing
 
-Beat only sees options set on the task decorator, such as
-`@shared_task(queue='my_queue')`, when the beat process has imported the
-module that defines the task. If it has not, beat sends the task by name and it
-goes to the default queue, `celery`. So if a task decorated with a queue keeps
-arriving on `celery`, beat has not imported its module.
+If a task decorated with `@shared_task(queue='my_queue')` keeps arriving on the
+default queue, beat has not imported the module that defines it. Do one of:
 
-There are three ways to send it to the right queue.
-
-Import the task modules in beat by listing them in `include` on the app beat
-runs (see [task registration][task-registration]):
-
-```python
-app = Celery('proj', include=['proj.tasks'])
-```
-
-Then start beat with that app:
-
-```console
-celery -A proj beat -S redbeat.RedBeatScheduler
-```
-
-Route the task by name with [`task_routes`][task_routes], which works whether or not beat has
-imported it:
-
-```python
-app.conf.task_routes = {'proj.tasks.some_task': {'queue': 'my_queue'}}
-```
-
-Set the queue on the entry itself with `options` (see [beat entry fields][beat-entry-fields]):
-
-```python
-entry = RedBeatSchedulerEntry('task-name', 'proj.tasks.some_task', interval,
-                              options={'queue': 'my_queue'}, app=app)
-entry.save()
-```
-
-A JSON definition takes the same `"options"` key.
+- list the module in `include` on the app beat runs
+  (see [task registration][task-registration]);
+- route the task by name with [`task_routes`][task_routes];
+- set the queue on the entry, with `options={'queue': 'my_queue'}`
+  (see [beat entry fields][beat-entry-fields]).
 
 [task-registration]: https://docs.celeryq.dev/en/stable/userguide/tasks.html
 [task_routes]: https://docs.celeryq.dev/en/stable/userguide/configuration.html#task-routes
