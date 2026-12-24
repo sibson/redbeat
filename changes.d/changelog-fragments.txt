@@ -1,3 +1,0 @@
-build, changelog entries go in one file per change under `changes.d/`,
-which the release PR folds into CHANGES.txt, so pull requests no longer
-conflict on CHANGES.txt

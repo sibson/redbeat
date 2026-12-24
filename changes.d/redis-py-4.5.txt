@@ -1,3 +1,1 @@
-breaking, require redis-py 4.5 or later, up from 3.2. Sentinel connections
-already failed on older versions with `TypeError: ... unexpected keyword
-argument 'credential_provider'`
+breaking, require redis-py 4.5 or later, up from 3.2
