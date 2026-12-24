@@ -1,2 +1,0 @@
-build, extend the beat lock with redis-py's `replace_ttl=True` instead of
-a custom Lua script; behaviour is unchanged
