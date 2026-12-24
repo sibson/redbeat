@@ -22,7 +22,7 @@ from kombu.utils.objects import cached_property
 from kombu.utils.url import maybe_sanitize_url, url_to_parts
 from redis import Redis
 from redis.cluster import ClusterNode, RedisCluster
-from redis.sentinel import MasterNotFoundError, Sentinel
+from redis.sentinel import Sentinel
 from tenacity import retry, retry_if_exception_type, stop_after_delay, wait_exponential
 
 from .checks import DEFAULT_KEY_EXPIRY_CHECK, KEY_EXPIRY_CHECK_MODES, check_key_expiry
@@ -45,17 +45,15 @@ class RetryingConnection:
     def __init__(self, retry_period, wrapped_connection):
         self.wrapped_connection = wrapped_connection
         self.retry_kwargs = dict(
-            retry=(
-                retry_if_exception_type(redis.exceptions.ConnectionError)
-                | retry_if_exception_type(redis.exceptions.TimeoutError)
-                | retry_if_exception_type(MasterNotFoundError)
+            retry=retry_if_exception_type(
+                (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError)
             ),
             reraise=True,
             wait=wait_exponential(multiplier=1, max=self.RETRY_MAX_WAIT),
             before_sleep=self._log_retry_attempt,
         )
         if retry_period >= 0:
-            self.retry_kwargs.update(dict(stop=stop_after_delay(retry_period)))
+            self.retry_kwargs['stop'] = stop_after_delay(retry_period)
 
     def __getattr__(self, item):
         method = getattr(self.wrapped_connection, item)
@@ -79,20 +77,10 @@ class RetryingConnection:
 
 
 def ensure_conf(app):
-    """
-    Ensure for the given app the the redbeat_conf
-    attribute is set to an instance of the RedBeatConfig
-    class.
-    """
-    name = 'redbeat_conf'
     app = app_or_default(app)
-    try:
-        config = getattr(app, name)
-    except AttributeError:
-        config = RedBeatConfig(app)
-        setattr(app, name, config)
-
-    return config
+    if not hasattr(app, 'redbeat_conf'):
+        app.redbeat_conf = RedBeatConfig(app)
+    return app.redbeat_conf
 
 
 # Options consumed by RedBeat itself, never forwarded to the redis client.
@@ -327,12 +315,6 @@ class RedBeatConfig:
         self.app.conf.beat_schedule = value
 
     def either_or(self, name, default=None):
-        if name == name.upper():
-            warnings.warn(
-                'Celery v4 installed, but detected Celery v3 '
-                'configuration %s (use %s instead).' % (name, name.lower()),
-                UserWarning,
-            )
         if self.is_key_in_conf(name):
             return self.app.conf.first(name, name.upper())
         else:
@@ -389,9 +371,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         if not definition:
             raise KeyError(key)
 
-        definition = RedBeatSchedulerEntry.decode_definition(definition)
-
-        return definition
+        return RedBeatSchedulerEntry.decode_definition(definition)
 
     @staticmethod
     def decode_definition(definition):
@@ -465,10 +445,11 @@ class RedBeatSchedulerEntry(ScheduleEntry):
     @property
     def score(self):
         """return UTC based UNIX timestamp"""
-        if self.due_at is None:
+        due_at = self.due_at
+        if due_at is None:
             # Scores < zero are ignored on each tick.
             return -1
-        return to_timestamp(self.due_at)
+        return to_timestamp(due_at)
 
     @property
     def rank(self):
@@ -537,8 +518,6 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
 
 class RedBeatScheduler(Scheduler):
-    # how often should we sync in schedule information
-    # from the backend redis database
     Entry = RedBeatSchedulerEntry
 
     lock = None
@@ -551,7 +530,7 @@ class RedBeatScheduler(Scheduler):
 
     def __init__(self, app, lock_key=None, lock_timeout=None, **kwargs):
         ensure_conf(app)  # set app.redbeat_conf
-        super(RedBeatScheduler, self).__init__(app, **kwargs)
+        super().__init__(app, **kwargs)
 
         self.lock_key = lock_key or app.redbeat_conf.lock_key
         self.lock_timeout = (
@@ -572,19 +551,15 @@ class RedBeatScheduler(Scheduler):
         )
 
     def setup_schedule(self):
-        # cleanup old static schedule entries
         client = get_redis(self.app)
-        previous = {key for key in client.smembers(self.app.redbeat_conf.statics_key)}
+        previous = client.smembers(self.app.redbeat_conf.statics_key)
         removed = previous.difference(self.app.redbeat_conf.schedule.keys())
 
         for name in removed:
             logger.debug("beat: Removing old static schedule entry '%s'.", name)
-            with client.pipeline() as pipe:
-                RedBeatSchedulerEntry(name, app=self.app).delete()
-                pipe.srem(self.app.redbeat_conf.statics_key, name)
-                pipe.execute()
+            RedBeatSchedulerEntry(name, app=self.app).delete()
+            client.srem(self.app.redbeat_conf.statics_key, name)
 
-        # setup static schedule entries
         self.install_default_entries(self.app.redbeat_conf.schedule)
         if self.app.redbeat_conf.schedule:
             self.update_from_dict(self.app.redbeat_conf.schedule)
@@ -613,8 +588,7 @@ class RedBeatScheduler(Scheduler):
             logger.debug("beat: Stored entry: %s", entry)
 
     def reserve(self, entry):
-        new_entry = next(entry)
-        return new_entry
+        return next(entry)
 
     @property
     def schedule(self):

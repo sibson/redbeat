@@ -54,7 +54,6 @@ class RedBeatJSONDecoder(json.JSONDecoder):
             return weekday(**d)
 
         if objtype == 'rrule':
-            # Decode timestamp values into datetime objects
             for key, tz_key in [('dtstart', 'dtstart_tz'), ('until', 'until_tz')]:
                 timestamp = d.get(key)
                 tz_minutes = d.pop(tz_key, 0)
@@ -118,7 +117,6 @@ class RedBeatJSONEncoder(json.JSONEncoder):
                 'bysecond': obj.bysecond,
             }
 
-            # Convert datetime objects to timestamps
             if obj.dtstart:
                 res['dtstart'] = to_timestamp(obj.dtstart)
                 res['dtstart_tz'] = get_utcoffset_minutes(obj.dtstart)
