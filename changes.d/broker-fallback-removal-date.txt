@@ -1,3 +1,4 @@
-deprecation, the fallback to `broker_url` and `broker_transport_options`
-is now removed in the first release after 2027-01-27 instead of in 2.5.0;
-the deprecation warning and docs name the date, #322
+deprecation, the fallback to `broker_url` and `broker_transport_options` will
+be removed in the first release after 2027-01-27, not in 2.5.0 as 2.4.2
+announced; set `redbeat_redis_url` and `redbeat_redis_options` explicitly,
+#322

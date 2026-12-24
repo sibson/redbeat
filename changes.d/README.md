@@ -5,14 +5,10 @@ editing `CHANGES.txt`. Separate files never conflict, so PRs can merge in any
 order.
 
 Name the file after the issue it fixes, `NNN.txt`, or a short slug when there
-is no issue. Write the entry as it should read in the release notes, in the
-same form `CHANGES.txt` uses:
+is no issue. Give one user-visible fact, in the form `CHANGES.txt` uses: what
+is different for the user now. For a breaking change, add what they must do.
 
-    bugfix, `due_at` adds the remaining time to `last_run_at` in UTC, so a
-    daily entry is no longer selected one hour late when the clocks go back,
-    fixes #349
+    bugfix, a daily entry no longer runs one hour late on the day the clocks go
+    back, fixes #349
 
-Wrap lines however you like; indentation and a leading `- ` are added for
-you. `make release-preview` shows every fragment as the release notes will
-have it. The release PR writes them into `CHANGES.txt` under the new
-version, sorted by file name, and deletes them in the release commit.
+Wrap lines however you like. `make release-preview` shows the result.
