@@ -16,6 +16,7 @@ from redis.exceptions import ConnectionError
 
 from redbeat import RedBeatScheduler
 from redbeat.schedulers import (
+    RedBeatConfig,
     RedBeatSchedulerEntry,
     RetryingConnection,
     acquire_distributed_beat_lock,
@@ -597,6 +598,18 @@ class SentinelSchemeAliasRedBeatCase(AppCase):
         assert connection_kwargs['password'] == 's3cret'
         assert connection_kwargs['db'] == 2
 
+    def test_sentinel_hosts_from_url_for_every_scheme(self):
+        for scheme in ('sentinel', 'redis+sentinel', 'redis-sentinel'):
+            with self.subTest(scheme=scheme):
+                self.app.conf.update({'redbeat_redis_url': f'{scheme}://:s3cret@h1/2;h2'})
+                self.app.redbeat_conf = RedBeatConfig(self.app)
+                self.app.redbeat_redis = None
+                redis_client = get_redis(app=self.app)
+                self.assertEqual(self.sentinel_hosts(), [('h1', 26379), ('h2', 26379)])
+                connection_kwargs = redis_client.connection_pool.connection_kwargs
+                self.assertEqual(connection_kwargs['password'], 's3cret')
+                self.assertEqual(connection_kwargs['db'], 2)
+
     def test_info_masks_the_password_of_every_sentinel(self):
         for url, shown in [
             (
@@ -606,6 +619,10 @@ class SentinelSchemeAliasRedBeatCase(AppCase):
             (
                 'redis+sentinel://:s3cret@h1:26380/2; :s3cret@h2:26379/2',
                 'redis+sentinel://:**@h1:26380/2;redis+sentinel://:**@h2:26379/2',
+            ),
+            (
+                'redis-sentinel://:s3cret@h1/0;redis-sentinel://:s3cret@h2/0',
+                'redis-sentinel://:**@h1/0;redis-sentinel://:**@h2/0',
             ),
         ]:
             with self.subTest(url=url):
