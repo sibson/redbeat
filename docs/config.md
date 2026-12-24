@@ -147,9 +147,8 @@ REDBEAT_REDIS_OPTIONS = {
 Some notes about the configuration:
 
 - note the use of `redis-sentinel` schema within the URL.
-- hostname and port are ignored within a `redis-sentinel` URL. Sentinel
-  uses the `sentinels` setting to create a `Sentinel()` instead of
-  the configuration URL.
+- the `sentinels` setting is used to create a `Sentinel()` and, when it is
+  given, everything in the URL but the scheme is ignored.
 - `db` is optional and defaults to `0`.
 - `sentinel_kwargs` is optional and is passed to `redis.Sentinel()`.
   For example, if sentinel has set a password, `sentinel_kwargs` can be
@@ -169,11 +168,12 @@ REDBEAT_REDIS_OPTIONS = {
 }
 ```
 
-With a `sentinel://` (or `redis+sentinel://`) URL and no `sentinels`
-setting, the sentinel hosts come from the `;`-separated URLs, and the
-password, username and `db` from the first one; a port defaults to
-`26379`. Settings in `REDBEAT_REDIS_OPTIONS` take precedence over the
-URL. `master_name` is accepted as a synonym for `service_name`.
+Without a `sentinels` setting, whichever of the `sentinel://`,
+`redis+sentinel://` and `redis-sentinel://` schemes the URL uses, the
+sentinel hosts come from the `;`-separated URLs, and the password,
+username and `db` from the first one; a port defaults to `26379`. Settings
+in `REDBEAT_REDIS_OPTIONS` take precedence over the URL. `master_name` is
+accepted as a synonym for `service_name`.
 
 Until the first release after 2027-01-27 RedBeat will still fall back to `BROKER_URL` and
 `BROKER_TRANSPORT_OPTIONS` when the `REDBEAT_*` settings are not
