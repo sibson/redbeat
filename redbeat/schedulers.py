@@ -466,6 +466,8 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         entry = cls(app=app, **definition)
         # celery.ScheduleEntry sets last_run_at = utcnow(), which is confusing and wrong
         entry.last_run_at = meta['last_run_at']
+        if entry.last_run_at is not None:
+            entry.last_run_at = entry.last_run_at.astimezone(entry.app.timezone)
 
         return entry
 

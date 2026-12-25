@@ -84,6 +84,24 @@ A disabled entry is never advanced: once its score passes, beat wakes every
 5 s to reload it. An exhausted schedule's `-1` score keeps it out of every
 tick.
 
+## Time zones
+
+Not everything is UTC. Each value has one rule:
+
+- **Every datetime is aware.** A naive one is read as UTC, by the encoder
+  and by `to_timestamp()`, as Celery's `maybe_make_aware` does.
+- **The score is UTC epoch seconds**, whatever the app timezone.
+- **`last_run_at` reaches Celery in the app timezone.** `crontab` compares
+  its day and hour with now in that zone, so a UTC value skips runs near
+  local midnight. `from_key()` converts on load, whatever zone was stored.
+- **Add and subtract in UTC.** A `timedelta` added to a `ZoneInfo` datetime
+  moves the wall clock, not elapsed time, and drops `fold`. `due_at`
+  converts first.
+- **A stored datetime is wall-clock fields plus `timezone`**: a zone name,
+  or an offset in seconds when the tzinfo has no name. `fold: 1` is written
+  only for the second pass of a repeated hour; without it that hour decodes
+  3600 s early.
+
 ## Startup
 
 ```mermaid
