@@ -18,5 +18,4 @@ Contributions are welcome. Start with an
   [changes.d/README.md](https://github.com/sibson/redbeat/blob/main/changes.d/README.md)).
 
 [DEVELOP.md](https://github.com/sibson/redbeat/blob/main/DEVELOP.md) covers
-setting up the environment and running the tests. Run `make lint` before
-pushing.
+setting up the environment, running the tests and linting.

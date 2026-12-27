@@ -1,2 +1,3 @@
-bugfix, beat no longer fails at startup on `redis-cluster://` URLs with
+bugfix, `redis-cluster://` URLs connect again: `startup_nodes` reach redis-py
+as `ClusterNode` objects, the plain dicts made beat fail at startup with
 `AttributeError: 'dict' object has no attribute 'name'`
