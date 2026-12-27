@@ -380,6 +380,10 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         ensure_conf(self.app)
 
     @property
+    def _redbeat_conf(self) -> RedBeatConfig:
+        return ensure_conf(self.app)
+
+    @property
     def schedule(self):
         return self.__dict__['schedule']
 
@@ -478,7 +482,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
     @property
     def rank(self):
-        return get_redis(self.app).zrank(self.app.redbeat_conf.schedule_key, self.key)
+        return get_redis(self.app).zrank(self._redbeat_conf.schedule_key, self.key)
 
     def save(self):
         definition = {
@@ -496,14 +500,14 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         with get_redis(self.app).pipeline() as pipe:
             pipe.hset(self.key, 'definition', json.dumps(definition, cls=RedBeatJSONEncoder))
             pipe.hsetnx(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
-            pipe.zadd(self.app.redbeat_conf.schedule_key, {self.key: self.score})
+            pipe.zadd(self._redbeat_conf.schedule_key, {self.key: self.score})
             pipe.execute()
 
         return self
 
     def delete(self):
         with get_redis(self.app).pipeline() as pipe:
-            pipe.zrem(self.app.redbeat_conf.schedule_key, self.key)
+            pipe.zrem(self._redbeat_conf.schedule_key, self.key)
             pipe.delete(self.key)
             pipe.execute()
 
@@ -521,7 +525,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
         with get_redis(self.app).pipeline() as pipe:
             pipe.hset(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
-            pipe.zadd(self.app.redbeat_conf.schedule_key, {entry.key: entry.score})
+            pipe.zadd(self._redbeat_conf.schedule_key, {entry.key: entry.score})
             pipe.execute()
 
         return entry
@@ -536,7 +540,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         }
         with get_redis(self.app).pipeline() as pipe:
             pipe.hset(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
-            pipe.zadd(self.app.redbeat_conf.schedule_key, {self.key: self.score})
+            pipe.zadd(self._redbeat_conf.schedule_key, {self.key: self.score})
             pipe.execute()
 
     def is_due(self):
