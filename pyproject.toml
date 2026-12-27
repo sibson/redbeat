@@ -52,6 +52,9 @@ dev = [
     "flake8-isort",
     "fakeredis[lua]>=2.27.0",
     "celery-redbeat[docs]",
+    "mypy",
+    "celery-types",
+    "types-python-dateutil",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -77,3 +80,8 @@ skip-string-normalization = true
 
 [tool.isort]
 profile = "hug"
+
+[tool.mypy]
+packages = ["redbeat"]
+python_version = "3.11"
+warn_unused_ignores = true
