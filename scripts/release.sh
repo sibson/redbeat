@@ -29,6 +29,7 @@ uv version --no-sync --bump "$bump"
 	echo "$version ($(date +%Y-%m-%d))"
 	echo "---------------------"
 	echo "$notes"
+	echo
 	cat CHANGES.txt
 } > CHANGES.txt.new
 mv CHANGES.txt.new CHANGES.txt
