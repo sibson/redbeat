@@ -54,8 +54,10 @@ the default `redbeat:`. The hash key, the sorted-set member and the prefix plus
 `name` must all be the same string.
 
 The score tells Beat when to look at the entry, as a UNIX timestamp. An entry
-created this way has never run, so Beat sends it as soon as it looks, then
-follows the schedule. To wait for the first occurrence instead, create the entry
+created this way has never run, so Beat sends an interval or crontab entry as
+soon as it looks, then follows the schedule. An `rrule` entry first waits for
+`dtstart`, and a crontab entry waits for its next occurrence if
+`beat_cron_starting_deadline` has passed. To always wait for the first occurrence instead, create the entry
 from Python.
 
 `definition` is JSON:
@@ -78,7 +80,18 @@ from Python.
 | --- | --- |
 | `interval` | `every`, in seconds, and `relative`. Both are required. |
 | `crontab` | `minute`, `hour`, `day_of_week`, `day_of_month` and `month_of_year`, as strings. Each defaults to `*`. |
-| `rrule` | `freq` (`"DAILY"`, `"MONTHLY"`, ...) and any other [`dateutil.rrule`][rrule] argument. `dtstart` and `until` are UNIX timestamps. Always set `dtstart`: without it the rule starts over from the current time whenever Beat loads the entry. |
+| `rrule` | `freq` (`"DAILY"`, `"MONTHLY"`, ...) and any other [`dateutil.rrule`][rrule] argument except `cache`. See below for dates and `byweekday`. |
+
+For an `rrule`:
+
+- `dtstart` and `until` are UNIX timestamps. Always set `dtstart`: without it the
+  rule starts over from the current time whenever Beat loads the entry.
+- `byhour` and the other `by...` fields are in UTC, whatever the app's timezone.
+  To use another fixed offset, set `dtstart_tz` to its minutes from UTC, such as
+  `-300`. `until_tz` does the same for `until`.
+- `byweekday` takes numbers, with Monday as `0`. For the first Monday of a month,
+  use `{"__type__": "weekday", "wkday": 0, "n": 1}`. Names such as `"MO"` make
+  Beat exit.
 
 [rrule]: https://dateutil.readthedocs.io/en/stable/rrule.html
 

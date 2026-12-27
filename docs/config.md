@@ -208,6 +208,17 @@ Beat checks the policy when it starts, see
 [`redbeat_key_expiry_check`](#redbeat_key_expiry_check). A program that only
 creates entries through the API never runs the check.
 
+The check does not look for expiries set on RedBeat's own keys. To find any:
+
+```bash
+redis-cli --scan --pattern 'redbeat:*' | while read key; do
+    ttl=$(redis-cli ttl "$key")
+    test "$ttl" -ge 0 && echo "$key expires in ${ttl}s"
+done
+```
+
+The lock is the only key that should be listed.
+
 [broker_url]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_url
 [broker_use_ssl]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_use_ssl
 [broker_transport_options]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_transport_options
