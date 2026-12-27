@@ -4,6 +4,8 @@
 # Copyright 2015 Marc Sibson
 
 
+from typing import Any
+
 import redis.exceptions
 from celery.utils.log import get_logger
 
@@ -23,7 +25,7 @@ class RedBeatKeyExpiryError(RuntimeError):
     """Redis is configured to let RedBeat's keys be evicted."""
 
 
-def check_key_expiry(client, mode=DEFAULT_KEY_EXPIRY_CHECK):
+def check_key_expiry(client: Any, mode: str = DEFAULT_KEY_EXPIRY_CHECK) -> list[str]:
     """Report Redis configuration that lets RedBeat's keys disappear."""
     if mode == 'ignore':
         return []
@@ -52,8 +54,8 @@ def check_key_expiry(client, mode=DEFAULT_KEY_EXPIRY_CHECK):
     return findings
 
 
-def _find_evictable_policies(config):
-    evicting = {}
+def _find_evictable_policies(config: Any) -> list[str]:
+    evicting: dict[tuple[int, str], list[str]] = {}
     for node, node_config in _per_node(config):
         try:
             maxmemory = int(node_config.get('maxmemory') or 0)
@@ -76,7 +78,7 @@ def _find_evictable_policies(config):
     ]
 
 
-def _per_node(config):
+def _per_node(config: Any) -> list[tuple[str, Any]]:
     # a cluster client answers CONFIG GET with a reply per node
     if not isinstance(config, dict) or not config:
         return []
@@ -87,7 +89,7 @@ def _per_node(config):
     return [('', config)]
 
 
-def _describe(nodes):
+def _describe(nodes: list[str]) -> str:
     names = sorted(node for node in nodes if node)
     if not names:
         return ''
