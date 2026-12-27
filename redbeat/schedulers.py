@@ -94,38 +94,31 @@ REDBEAT_INTERNAL_OPTIONS = (
     'startup_nodes',
 )
 
-CELERY_SENTINEL_SCHEMES = ('sentinel://', 'redis+sentinel://')
+SENTINEL_SCHEMES = ('redis-sentinel', 'sentinel', 'redis+sentinel')
 DEFAULT_SENTINEL_PORT = 26379
 
 
-def _sentinel_options_from_url(url):
-    parts = [url_to_parts(part.strip()) for part in url.split(';') if part.strip()]
-    sentinels = [
-        (part.hostname, part.port or DEFAULT_SENTINEL_PORT) for part in parts if part.hostname
-    ]
-    if not sentinels:
-        return {}
-
-    first = parts[0]
-    options = {'sentinels': sentinels}
-    if first.username:
-        options['username'] = first.username
-    if first.password:
-        options['password'] = first.password
-    if first.path:
-        options['db'] = int(first.path)
-    return options
-
-
-def _sanitize_redis_url(url):
-    if not url.startswith(CELERY_SENTINEL_SCHEMES):
-        return maybe_sanitize_url(url)
+def _split_redis_url(url):
+    if not url.startswith(SENTINEL_SCHEMES):
+        return [url]
 
     scheme = url.partition('://')[0]
     parts = [part.strip() for part in url.split(';') if part.strip()]
-    return ';'.join(
-        maybe_sanitize_url(part if '://' in part else f'{scheme}://{part}') for part in parts
-    )
+    return [part if '://' in part else f'{scheme}://{part}' for part in parts]
+
+
+def _sentinel_options_from_url(url):
+    hosts = [url_to_parts(part) for part in _split_redis_url(url)]
+    first = hosts[0]
+    options = {
+        'sentinels': [
+            (host.hostname, host.port or DEFAULT_SENTINEL_PORT) for host in hosts if host.hostname
+        ],
+        'username': first.username,
+        'password': first.password,
+        'db': int(first.path or 0),
+    }
+    return {key: value for key, value in options.items() if value}
 
 
 def get_redis(app=None):
@@ -133,7 +126,7 @@ def get_redis(app=None):
     conf = ensure_conf(app)
     redis_options = dict(conf.redbeat_redis_options)
     retry_period = redis_options.pop('retry_period', None)
-    if conf.redis_url.startswith(CELERY_SENTINEL_SCHEMES) and 'sentinels' not in redis_options:
+    if conf.redis_url.startswith(SENTINEL_SCHEMES) and 'sentinels' not in redis_options:
         redis_options = {**_sentinel_options_from_url(conf.redis_url), **redis_options}
 
     passthrough_options = {
@@ -155,14 +148,12 @@ def get_redis(app=None):
         if redis_options.get('cluster', False):
             extras = {"decode_responses": True, **passthrough_options}
             connection = RedisCluster.from_url(conf.redis_url, **extras)
-        elif (
-            conf.redis_url.startswith(('redis-sentinel',) + CELERY_SENTINEL_SCHEMES)
-            and 'sentinels' in redis_options
-        ):
+        elif conf.redis_url.startswith(SENTINEL_SCHEMES) and 'sentinels' in redis_options:
             connection_kwargs = {}
-            if isinstance(conf.redis_use_ssl, dict):
+            if conf.redis_use_ssl is True:
                 connection_kwargs['ssl'] = True
-                connection_kwargs.update(conf.redis_use_ssl)
+            elif isinstance(conf.redis_use_ssl, dict):
+                connection_kwargs.update({'ssl': True, **conf.redis_use_ssl})
 
             sentinel = Sentinel(
                 redis_options['sentinels'],
@@ -681,7 +672,8 @@ class RedBeatScheduler(Scheduler):
 
     @property
     def info(self):
-        info = ['       . redis -> {}'.format(_sanitize_redis_url(self.app.redbeat_conf.redis_url))]
+        redis_urls = _split_redis_url(self.app.redbeat_conf.redis_url)
+        info = ['       . redis -> {}'.format(';'.join(map(maybe_sanitize_url, redis_urls)))]
         if self.lock_key:
             info.append(
                 '       . lock -> `{}` {} ({}s), {}s margin over the {}s loop interval'.format(
@@ -707,8 +699,7 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
     """
     Attempt to acquire lock on startup
 
-    Celery will squash any exceptions raised here. If one is raised
-    scheduler.lock will be None while scheduler.lock_key is set
+    Celery logs and swallows any Exception raised here, then starts ticking
     """
     scheduler = sender.scheduler
     if not isinstance(scheduler, RedBeatScheduler):
@@ -722,13 +713,23 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
         return
 
     logger.debug('beat: Acquiring lock...')
-    redis_client = get_redis(scheduler.app)
-
-    lock = redis_client.lock(
-        scheduler.lock_key,
-        timeout=scheduler.lock_timeout,
-        sleep=scheduler.max_interval,
-    )
-    lock.acquire()
+    try:
+        redis_client = get_redis(scheduler.app)
+        lock = redis_client.lock(
+            scheduler.lock_key,
+            timeout=scheduler.lock_timeout,
+            sleep=scheduler.max_interval,
+        )
+        lock.acquire()
+    except Exception as exc:
+        logger.error(
+            'beat: Could not acquire lock %s: %s: %s; exiting. Restart this beat to try again',
+            scheduler.lock_key,
+            type(exc).__name__,
+            exc,
+        )
+        scheduler.exit_code = 1
+        sender.stop()
+        return
     logger.info('beat: Acquired lock')
     scheduler.lock = lock
