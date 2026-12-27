@@ -60,6 +60,7 @@ warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
 module = [
+    "redbeat.checks",
     "redbeat.decoder",
 ]
 disallow_untyped_defs = true
