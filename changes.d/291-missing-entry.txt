@@ -1,4 +1,2 @@
-bugfix, raise the log level from warning to error when a scheduled
-entry's hash is missing (e.g. evicted by Redis) and the entry is
-dropped from the schedule, so operators notice instead of the loss
-passing silently, fixes #291
+bugfix, beat logs an error instead of a warning when it drops an entry whose
+hash is missing from Redis, fixes #291
