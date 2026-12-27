@@ -1,0 +1,3 @@
+bugfix, `redbeat_redis_use_ssl = True` turns on TLS for Sentinel connections
+instead of being ignored. An inherited `broker_use_ssl = True` now does too;
+set `redbeat_redis_use_ssl = False` if RedBeat's Redis has no TLS

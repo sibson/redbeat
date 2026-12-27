@@ -13,9 +13,11 @@ from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
 from redis.exceptions import ConnectionError
+from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
 
 from redbeat import RedBeatScheduler
 from redbeat.schedulers import (
+    RedBeatConfig,
     RedBeatSchedulerEntry,
     RetryingConnection,
     acquire_distributed_beat_lock,
@@ -532,6 +534,33 @@ class SentinelRedBeatCase(AppCase):
         assert client_connection_kwargs.get('username') == 'acl-user'
 
 
+class SentinelUseSSLCase(AppCase):
+    def setup(self):
+        pass
+
+    def connection_class(self, **config):
+        self.app.conf.update(
+            redbeat_redis_url='redis-sentinel://redis-sentinel:26379/0',
+            redbeat_redis_options={'sentinels': [('192.168.1.1', 26379)]},
+            **config,
+        )
+        return get_redis(app=self.app).connection_pool.connection_class
+
+    def test_true_turns_on_tls(self):
+        for setting in ('redbeat_redis_use_ssl', 'broker_use_ssl'):
+            with self.subTest(setting=setting):
+                self.setUp()
+                self.assertIs(
+                    self.connection_class(**{setting: True}), SentinelManagedSSLConnection
+                )
+
+    def test_false_overrides_the_broker_setting(self):
+        self.assertIs(
+            self.connection_class(redbeat_redis_use_ssl=False, broker_use_ssl=True),
+            SentinelManagedConnection,
+        )
+
+
 class SentinelSchemeAliasRedBeatCase(AppCase):
     config_dict = {
         'REDBEAT_KEY_PREFIX': 'rb-tests:',
@@ -579,6 +608,18 @@ class SentinelSchemeAliasRedBeatCase(AppCase):
         assert connection_kwargs['password'] == 's3cret'
         assert connection_kwargs['db'] == 2
 
+    def test_sentinel_hosts_from_url_for_every_scheme(self):
+        for scheme in ('sentinel', 'redis+sentinel', 'redis-sentinel'):
+            with self.subTest(scheme=scheme):
+                self.app.conf.update({'redbeat_redis_url': f'{scheme}://:s3cret@h1/2;h2'})
+                self.app.redbeat_conf = RedBeatConfig(self.app)
+                self.app.redbeat_redis = None
+                redis_client = get_redis(app=self.app)
+                self.assertEqual(self.sentinel_hosts(), [('h1', 26379), ('h2', 26379)])
+                connection_kwargs = redis_client.connection_pool.connection_kwargs
+                self.assertEqual(connection_kwargs['password'], 's3cret')
+                self.assertEqual(connection_kwargs['db'], 2)
+
     def test_info_masks_the_password_of_every_sentinel(self):
         for url, shown in [
             (
@@ -588,6 +629,10 @@ class SentinelSchemeAliasRedBeatCase(AppCase):
             (
                 'redis+sentinel://:s3cret@h1:26380/2; :s3cret@h2:26379/2',
                 'redis+sentinel://:**@h1:26380/2;redis+sentinel://:**@h2:26379/2',
+            ),
+            (
+                'redis-sentinel://:s3cret@h1/0;redis-sentinel://:s3cret@h2/0',
+                'redis-sentinel://:**@h1/0;redis-sentinel://:**@h2/0',
             ),
         ]:
             with self.subTest(url=url):
@@ -854,10 +899,16 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
         acquire_distributed_beat_lock(self.sender)
         self.assertTrue(self.s.lock.owned())
 
-    def test_connection_error(self):
+    def test_connection_error_logs_the_cause_and_stops_beat(self):
         self.redis_server.connected = False
-        with self.assertRaises(ConnectionError):
+        with self.assertLogs('celery.beat', level='ERROR') as logs:
             acquire_distributed_beat_lock(self.sender)
+
+        self.sender.stop.assert_called_once_with()
+        self.assertEqual(self.s.exit_code, 1)
+        self.assertEqual(1, len(logs.output))
+        self.assertIn('ConnectionError', logs.output[0])
+        self.assertIsNone(self.s.lock)
 
     def test_tick_resets_lock_ttl_instead_of_adding_to_it(self):
         acquire_distributed_beat_lock(self.sender)
@@ -918,6 +969,23 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
         self.assertEqual(1, len(logs.output))
         self.assertTrue(logs.output[0].startswith('ERROR:'))
         self.assertIn(self.s.lock_key, logs.output[0])
+        self.assertIsNone(logs.records[0].exc_info)
+
+    def test_beat_service_exits_non_zero_when_the_lock_was_not_acquired_at_startup(self):
+        service = Service(app=self.app)
+        service.__dict__['scheduler'] = self.s
+
+        with patch('redis.lock.Lock.acquire', side_effect=ConnectionError('closed')):
+            with patch.object(self.s, 'tick') as tick:
+                with self.assertLogs('celery', level='ERROR') as logs:
+                    with self.assertRaises(SystemExit) as exit:
+                        service.start()
+
+        tick.assert_not_called()
+        self.assertEqual(exit.exception.code, 1)
+        self.assertEqual(1, len(logs.output))
+        self.assertIn(self.s.lock_key, logs.output[0])
+        self.assertIn('ConnectionError: closed', logs.output[0])
         self.assertIsNone(logs.records[0].exc_info)
 
 

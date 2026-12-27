@@ -77,12 +77,13 @@ jobs:
       id-token: write  # IMPORTANT: mandatory for sigstore
 
     steps:
-    # The release PR rewrites the top of CHANGES.txt to `VERSION (DATE)` and
-    # lands before tagging, so the tagged tree carries this release's
-    # notes.
+    # The tagged commit adds this release's section to CHANGES.txt, so the
+    # lines it adds there are the release notes. Its parent is needed to tell
+    # them from older sections.
     - name: Check out source code
       uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       with:
+        fetch-depth: 2
         persist-credentials: false
     - name: Download all the dists
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
@@ -95,32 +96,17 @@ jobs:
         inputs: >-
           ./dist/*.tar.gz
           ./dist/*.whl
-    - name: Extract release notes from CHANGES.txt
-      run: |
-        version="${GITHUB_REF_NAME#v}"
-        awk -v ver="$version" '
-          # section header for this version, e.g. "2.4.2 (2026-07-27)"
-          index($0, ver " (") == 1 { found = 1; next }
-          # stop at the next version header
-          found && /^[0-9]+\.[0-9]+\.[0-9]+ \(/ { exit }
-          found && /^-+$/ { next }          # underline beneath the header
-          found && /^[[:space:]]*-[[:space:]]*$/ { next }  # empty placeholder bullet
-          found { print }
-        ' CHANGES.txt | sed -e 's/^  //' > release-notes.md
-        if [ ! -s release-notes.md ]; then
-          echo "::warning::no CHANGES.txt entry found for $version"
-          printf 'release version %s\n' "$version" > release-notes.md
-        fi
-        cat release-notes.md
     - name: Create GitHub Release
       env:
         GITHUB_TOKEN: ${{ github.token }}
       run: >-
-        gh release create
+        git show --format= HEAD -- CHANGES.txt
+        | sed -n 's/^+  //p'
+        | gh release create
         "$GITHUB_REF_NAME"
         --repo "$GITHUB_REPOSITORY"
         --title "$GITHUB_REF_NAME"
-        --notes-file release-notes.md
+        --notes-file -
         --generate-notes
     - name: Upload artifact signatures to GitHub Release
       env:
