@@ -543,7 +543,8 @@ class RedBeatScheduler(Scheduler):
 
     def setup_schedule(self):
         client = get_redis(self.app)
-        previous = client.smembers(self.app.redbeat_conf.statics_key)
+        # Some redis-py versions return a list from smembers.
+        previous = set(client.smembers(self.app.redbeat_conf.statics_key))
         removed = previous.difference(self.app.redbeat_conf.schedule.keys())
 
         for name in removed:
