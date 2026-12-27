@@ -44,25 +44,6 @@ behaves, and before a change that crosses modules or changes the stored
 format, keys or locking semantics. Update it in the same commit when
 behaviour it describes changes; known bugs go in GitHub issues, not there.
 
-# Style
-
-For new code; don't restyle existing code to match.
-
-- Extend Celery through its own hooks and names; don't wrap it.
-- Call Redis from the method that needs it, with no storage layer. Group
-  related writes in one `with ... pipeline() as pipe:` block.
-- Derived values on an entry are properties, like `due_at` and `score`.
-- Guard clauses first, then the plain path. Raise a builtin or Celery
-  exception before inventing one: a missing entry is a `KeyError`.
-- Add a helper, mode or setting only for a second caller or a real user need.
-- Catch the narrowest exception that fits, and never let a failure pass
-  silently.
-- Routine log lines are short: `beat: Acquired lock`. Only warnings and errors
-  explain the cause and the fix.
-- Tests build entries with `create_entry()`, act, then assert on what is stored
-  in Redis; mock only what `fakeredis` can't do. Name the case in 3-5 words:
-  `test_due_at_overdue`.
-
 # Comments
 
 Default to no comments. Add one only when the WHY is non-obvious: a hidden
@@ -72,8 +53,23 @@ identifiers already do that. Don't reference the current task, fix, or
 callers ("used by X", "added for the Y flow", "handles the case from issue
 #123") -- that belongs in the commit message, not the code.
 
-When a comment is warranted, state the rule in one line, like
-`# never run => due now` in `due_at`.
+# Code Style
+
+For new and changed code.
+
+- Keep functions short.
+- Use Celery's own hooks and names: subclass or override rather than wrap,
+  even when its naming isn't PEP 8.
+- Call Redis and other libraries directly. No wrapper layer, mode, option or
+  private helper until something needs it.
+- Group related Redis writes in one `with ... pipeline() as pipe:` block.
+- Write short tests: a factory or helper, one action, then a check of the
+  result. Prefer `fakeredis` to mocks.
+- Use a lookup table rather than a long `if`/`elif` chain.
+- Put guard clauses first, then the plain path.
+- Raise builtin exceptions before defining custom ones.
+- Catch the narrowest exception that fits, and never let a failure pass
+  silently.
 
 # Release Process
 
