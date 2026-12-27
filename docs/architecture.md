@@ -44,10 +44,10 @@ definition and metadata.
   recorded there, so entries saved through the API survive restarts unless
   they share a `beat_schedule` name.
 - **Config and connections are cached on the app** (`app.redbeat_conf`,
-  `app.redbeat_redis`, `app.redbeat_sentinel`) and never invalidated; the
-  Sentinel branch of `get_redis()` builds its master client from the cached
-  `Sentinel`. Tests rely on assigning `app.redbeat_redis` directly
-  (`tests/basecase.py`).
+  `app.redbeat_redis`, `app.redbeat_sentinel`) and never invalidated. That
+  holds for Sentinel too: the client's pool asks Sentinel for the master on
+  every reconnect, which is how it follows a failover. Tests rely on assigning
+  `app.redbeat_redis` directly (`tests/basecase.py`).
 
 ## Redis data model
 
