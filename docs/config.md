@@ -42,8 +42,8 @@ own retries. If `retry_period` is not set, RedBeat adds no retries.
 
 ## `redbeat_redis_use_ssl`
 
-A dict of additional SSL options for `rediss://` and Sentinel connections,
-defaults to the value of [`broker_use_ssl`][broker_use_ssl].
+`True`, or a dict of additional SSL options, for `rediss://` and Sentinel
+connections. For Sentinel it is what turns TLS on. Defaults to the value of [`broker_use_ssl`][broker_use_ssl].
 
 ## `redbeat_key_prefix`
 
@@ -203,6 +203,15 @@ Some notes about the configuration:
 - `startup_nodes` replaces the hostname and port in the URL. Everything else in
   the URL is ignored, so set a password in the options. The remaining options
   are sent as keyword arguments to `RedisCluster()`.
+- to keep the URL as given, for example a `rediss://` configuration
+  endpoint, set `'cluster': True` in `REDBEAT_REDIS_OPTIONS` instead.
+  RedBeat then connects with `RedisCluster.from_url()`.
+- a cluster needs one of these two forms. Managed services that run in
+  cluster mode, such as Amazon MemoryDB or ElastiCache with cluster mode
+  enabled, count as a cluster even behind a single endpoint. With a plain
+  `redis://` or `rediss://` URL, saving an entry fails with
+  `Keys in request don't hash to the same slot` (`CROSSSLOT`) or a
+  `MovedError`.
 
 ## Redis requirements
 

@@ -173,9 +173,10 @@ def get_redis(app=None):
             and 'sentinels' in redis_options
         ):
             connection_kwargs = {}
-            if isinstance(conf.redis_use_ssl, dict):
+            if conf.redis_use_ssl is True:
                 connection_kwargs['ssl'] = True
-                connection_kwargs.update(conf.redis_use_ssl)
+            elif isinstance(conf.redis_use_ssl, dict):
+                connection_kwargs.update({'ssl': True, **conf.redis_use_ssl})
 
             username = redis_options.get('username')
             if username is not None:
