@@ -1,0 +1,2 @@
+bugfix, `rrule` schedules can be copied and pickled; `copy.copy`,
+`copy.deepcopy` and `pickle.dumps` previously raised, fixes #391

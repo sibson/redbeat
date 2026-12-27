@@ -116,4 +116,25 @@ class rrule(schedule):
         return self.RRULE_REPR.format(self)
 
     def __reduce__(self):
-        return (self.__class__, (self.rrule), None)
+        return (
+            self.__class__,
+            (
+                self.freq,
+                self.dtstart,
+                self.interval,
+                self.wkst,
+                self.count,
+                self.until,
+                self.bysetpos,
+                self.bymonth,
+                self.bymonthday,
+                self.byyearday,
+                self.byeaster,
+                self.byweekno,
+                self.byweekday,
+                self.byhour,
+                self.byminute,
+                self.bysecond,
+            ),
+            {'nowfun': self.nowfun},
+        )
