@@ -270,7 +270,7 @@ Couldn't add entry %r to redis schedule: %r. Contents: %r
 
 class RedBeatConfig:
     def __init__(self, app=None):
-        self.app = app_or_default(app)
+        self.app = app = app_or_default(app)
         self.key_prefix = self.either_or('redbeat_key_prefix', 'redbeat:')
         self.schedule_key = self.key_prefix + ':schedule'
         self.statics_key = self.key_prefix + ':statics'
