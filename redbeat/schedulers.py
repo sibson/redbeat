@@ -161,7 +161,17 @@ def get_redis(app=None):
             extras = {"decode_responses": True, **passthrough_options}
             connection = RedisCluster.from_url(conf.redis_url, **extras)
         elif conf.redis_url.startswith(SENTINEL_SCHEMES) and 'sentinels' in redis_options:
-            connection_kwargs = {}
+            connection_kwargs = {
+                key: redis_options[key]
+                for key in ('socket_timeout', 'username', 'password', 'credential_provider')
+                if key in redis_options
+            }
+            if 'socket_timeout' not in redis_options and redis.VERSION < (8,):
+                logger.warning(
+                    'beat: No socket_timeout is set for Sentinel, and redis-py before 8.0 has '
+                    'no default, so RedBeat can hang if the Redis master freezes; set '
+                    'socket_timeout in redbeat_redis_options'
+                )
             if conf.redis_use_ssl is True:
                 connection_kwargs['ssl'] = True
             elif isinstance(conf.redis_use_ssl, dict):
@@ -169,13 +179,9 @@ def get_redis(app=None):
 
             sentinel = Sentinel(
                 redis_options['sentinels'],
-                socket_timeout=redis_options.get('socket_timeout'),
-                username=redis_options.get('username'),
-                password=redis_options.get('password'),
                 db=redis_options.get('db', 0),
                 decode_responses=True,
                 sentinel_kwargs=redis_options.get('sentinel_kwargs'),
-                credential_provider=redis_options.get('credential_provider'),
                 **connection_kwargs,
             )
             setattr(app, REDBEAT_SENTINEL_KEY, sentinel)

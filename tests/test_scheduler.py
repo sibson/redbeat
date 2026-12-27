@@ -519,6 +519,38 @@ class SentinelRedBeatCase(AppCase):
             assert 'Sentinel' in str(redis_client.connection_pool)
             del self.app.redbeat_conf, self.app.redbeat_redis
 
+    def test_unset_connection_options_are_left_to_redis(self):
+        options = {'sentinels': [('192.168.1.1', 26379)]}
+        with patch('redbeat.schedulers.Sentinel') as sentinel:
+            self.app.conf.update(redbeat_redis_options=options)
+            get_redis(app=self.app)
+            self.assertNotIn('socket_timeout', sentinel.call_args.kwargs)
+
+            del self.app.redbeat_conf, self.app.redbeat_redis
+            self.app.conf.update(redbeat_redis_options={**options, 'socket_timeout': None})
+            get_redis(app=self.app)
+            self.assertIsNone(sentinel.call_args.kwargs['socket_timeout'])
+
+    def test_warns_when_sentinel_has_no_timeout(self):
+        options = {'sentinels': [('192.168.1.1', 26379)]}
+        for version, extra, warns in [
+            ((7, 4, 0), {}, True),
+            ((7, 4, 0), {'socket_timeout': 5}, False),
+            ((7, 4, 0), {'socket_timeout': None}, False),
+            ((8, 0, 0), {}, False),
+        ]:
+            with self.subTest(version=version, extra=extra):
+                self.setUp()
+                self.app.conf.update(redbeat_redis_options={**options, **extra})
+                with (
+                    patch('redis.VERSION', version),
+                    patch('redbeat.schedulers.logger.warning') as warning,
+                ):
+                    get_redis(app=self.app)
+                    get_redis(app=self.app)
+                messages = [call.args[0] for call in warning.call_args_list]
+                self.assertEqual(sum('No socket_timeout' in m for m in messages), int(warns))
+
     def test_sentinel_client_is_reused(self):
         self.app.conf.update({'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS})
         self.assertIs(get_redis(app=self.app), get_redis(app=self.app))
