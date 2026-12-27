@@ -1,3 +1,4 @@
+from copy import deepcopy
 from unittest import TestCase
 
 from celery.contrib.testing.app import TestApp
@@ -8,22 +9,22 @@ from redbeat.schedulers import RedBeatSchedulerEntry
 
 
 class AppCase(TestCase):
+    config_dict = {}
+
     def setUp(self):
-        try:
-            self.app = TestApp(config=self.config_dict)
-        except Exception:
-            self.app = TestApp()
+        self.app = TestApp()
+        self.app.conf.update(deepcopy(self.config_dict))
         self.setup()
+
+    def setup(self):
+        pass
 
 
 class RedBeatCase(AppCase):
     def setup(self):
         self.redis_server = FakeServer()
-        self.app.conf.add_defaults(
-            {'REDBEAT_KEY_PREFIX': 'rb-tests:', 'redbeat_key_prefix': 'rb-tests:'}
-        )
+        self.app.conf.redbeat_key_prefix = 'rb-tests:'
         self.app.redbeat_redis = FakeRedis(decode_responses=True, server=self.redis_server)
-        self.app.redbeat_redis.flushdb()
 
     def create_entry(self, name=None, task=None, s=None, run_every=60, **kwargs):
         if name is None:

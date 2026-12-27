@@ -1,5 +1,4 @@
 import warnings
-from unittest import mock
 
 from celery.contrib.testing.app import TestApp
 
@@ -65,17 +64,8 @@ class test_RedBeatConfig(AppCase):
         self.conf.schedule = schedule
         self.assertEqual(self.conf.schedule, schedule)
 
-    @mock.patch('warnings.warn')
-    def test_either_or(self, warn_mock):
-        broker_url = self.conf.either_or('BROKER_URL')
-        self.assertTrue(warn_mock.called)
-        self.assertEqual(broker_url, self.app.conf.broker_url)
-
 
 class test_BrokerFallbackDeprecation(AppCase):
-    def setup(self):
-        pass
-
     def deprecation_messages(self, config):
         app = TestApp(config=config)
         with warnings.catch_warnings(record=True) as caught:

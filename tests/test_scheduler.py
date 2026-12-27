@@ -1,16 +1,14 @@
 import ssl
-import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta
 from unittest import mock
 from unittest.mock import MagicMock, Mock, patch
 
-import pytz
 from celery.beat import DEFAULT_MAX_INTERVAL, Service
 from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
-from redis import CredentialProvider
+from redis import CredentialProvider, UsernamePasswordCredentialProvider
 from redis.cluster import ClusterNode
 from redis.exceptions import ConnectionError
 from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
@@ -211,36 +209,6 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         self.assertLess(0.8, sleep)
         self.assertLess(sleep, 1.0)
 
-    @unittest.skip('test is breaking and unsure what the correct behaviour should be')
-    def test_due_next_never_run_tz_positive(self):
-        self.app.timezone = pytz.timezone('Europe/Moscow')
-
-        e = self.create_entry(name='next', s=due_next).save()
-
-        with patch.object(self.s, 'send_task') as send_task:
-            sleep = self.s.tick()
-            self.assert_sent(send_task, e)
-            # would be more correct to
-            # self.assertFalse(send_task.called)
-
-        self.assertEqual(sleep, 1.0)
-        self.app.timezone = pytz.utc
-
-    @unittest.skip('test is breaking and unsure what the correct behaviour should be')
-    def test_due_next_never_run_tz_negative(self):
-        self.app.timezone = pytz.timezone('America/Chicago')
-
-        e = self.create_entry(name='next', s=due_next).save()
-
-        with patch.object(self.s, 'send_task') as send_task:
-            sleep = self.s.tick()
-            self.assert_sent(send_task, e)
-            # would be more correct to
-            # self.assertFalse(send_task.called)
-
-        self.assertEqual(sleep, 1.0)
-        self.app.timezone = pytz.utc
-
     def test_due_later_task_never_run(self):
         self.create_entry(s=self.due_later).save()
 
@@ -278,6 +246,17 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         self.assertNotIn('test', self.s.schedule)
         self.assertNotIn('test', redis.smembers(self.app.redbeat_conf.statics_key))
+
+    def test_setup_schedule_accepts_smembers_as_a_list(self):
+        redis = self.app.redbeat_redis
+        statics_key = self.app.redbeat_conf.statics_key
+        self.create_entry(name='old').save()
+        redis.sadd(statics_key, 'old')
+
+        with patch.object(redis, 'smembers', return_value=['old']):
+            self.s.setup_schedule()
+
+        self.assertEqual(redis.smembers(statics_key), set())
 
     def test_lock_timeout(self):
         self.assertEqual(self.s.lock_timeout, self.s.max_interval * 5)
@@ -323,9 +302,6 @@ class NotSentinelRedBeatCase(AppCase):
         'BROKER_URL': 'redis://',
     }
 
-    def setup(self):
-        self.app.conf.update(self.config_dict)
-
     def test_sentinel_scheduler(self):
         redis_client = get_redis(app=self.app)
         assert 'Sentinel' not in str(redis_client.connection_pool)
@@ -338,9 +314,6 @@ class RetryPeriodRedBeatCase(AppCase):
             'retry_period': 60,
         },
     }
-
-    def setup(self):
-        self.app.conf.update(self.config_dict)
 
     def test_retry_period_not_forwarded_to_redis(self):
         with mock.patch('redis.Redis.from_url') as from_url:
@@ -356,9 +329,6 @@ class InheritedBrokerOptionsRedBeatCase(AppCase):
         'BROKER_URL': 'redis://',
         'BROKER_TRANSPORT_OPTIONS': {'visibility_timeout': 3600, 'socket_timeout': 5},
     }
-
-    def setup(self):
-        self.app.conf.update(self.config_dict)
 
     def test_inherited_options_not_forwarded_to_redis(self):
         with mock.patch('redis.Redis.from_url') as from_url:
@@ -377,9 +347,6 @@ class ExplicitOptionsRedBeatCase(AppCase):
         'BROKER_URL': 'redis://',
         'REDBEAT_REDIS_OPTIONS': {'max_connections': 10, 'service_name': 'master'},
     }
-
-    def setup(self):
-        self.app.conf.update(self.config_dict)
 
     def test_explicit_options_pass_through_except_internal(self):
         with mock.patch('redis.Redis.from_url') as from_url:
@@ -416,9 +383,6 @@ class InheritedClusterOptionsRedBeatCase(AppCase):
         },
     }
 
-    def setup(self):
-        self.app.conf.update(self.config_dict)
-
     def test_startup_nodes_preserved_options_forwarded(self):
         # cluster URLs are not a kombu transport, so inherited options keep
         # their historical passthrough behavior
@@ -449,9 +413,6 @@ class ClusterRedBeatCase(AppCase):
         },
     }
 
-    def setup(self):
-        self.app.conf.update(self.config_dict)
-
     def test_cluster_client_decodes_responses(self):
         with mock.patch('redis.RedisCluster.from_url') as from_url:
             get_redis(app=self.app)
@@ -468,9 +429,6 @@ class ClusterUrlRedBeatCase(AppCase):
             ]
         },
     }
-
-    def setup(self):
-        self.app.conf.add_defaults(deepcopy(self.config_dict))
 
     def test_cluster_scheduler_from_url(self):
         with mock.patch('redbeat.schedulers.RedisCluster') as redis_cluster:
@@ -496,9 +454,6 @@ class SentinelRedBeatCase(AppCase):
         'service_name': 'master',
         'socket_timeout': 0.1,
     }
-
-    def setup(self):  # celery3
-        self.app.conf.add_defaults(deepcopy(self.config_dict))
 
     def test_sentinel_scheduler(self):
         self.app.conf.update({'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS})
@@ -571,9 +526,6 @@ class SentinelSchemeAliasRedBeatCase(AppCase):
         'service_name': 'master',
         'socket_timeout': 0.1,
     }
-
-    def setup(self):  # celery3
-        self.app.conf.add_defaults(deepcopy(self.config_dict))
 
     def test_redis_plus_sentinel_scheme_alias(self):
         self.app.conf.update(
@@ -681,9 +633,6 @@ class SeparateOptionsForSchedulerCase(AppCase):
         'CELERY_RESULT_BACKEND': 'redis-sentinel://redis-sentinel:26379/1',
     }
 
-    def setup(self):  # celery3
-        self.app.conf.add_defaults(deepcopy(self.config_dict))
-
     def test_sentinel_scheduler(self):
         redis_client = get_redis(app=self.app)
         assert 'Sentinel' in str(redis_client.connection_pool)
@@ -706,9 +655,6 @@ class SSLConnectionToRedis(AppCase):
             'ssl_ca_certs': '/path/to/ca.pem',
         },
     }
-
-    def setup(self):  # celery3
-        self.app.conf.add_defaults(deepcopy(self.config_dict))
 
     def test_ssl_connection_scheduler(self):
         redis_client = get_redis(app=self.app)
@@ -737,9 +683,6 @@ class SSLConnectionToRedisDefaultBrokerSSL(AppCase):
         },
     }
 
-    def setup(self):  # celery3
-        self.app.conf.add_defaults(deepcopy(self.config_dict))
-
     def test_ssl_connection_scheduler(self):
         redis_client = get_redis(app=self.app)
         assert 'SSLConnection' in str(redis_client.connection_pool)
@@ -762,9 +705,6 @@ class SSLConnectionToRedisNoCerts(AppCase):
         'REDBEAT_REDIS_USE_SSL': True,
     }
 
-    def setup(self):  # celery3
-        self.app.conf.add_defaults(deepcopy(self.config_dict))
-
     def test_ssl_connection_scheduler(self):
         redis_client = get_redis(app=self.app)
         assert 'SSLConnection' in str(redis_client.connection_pool)
@@ -775,25 +715,14 @@ class SSLConnectionToRedisNoCerts(AppCase):
 
 
 class RedisWithCredentialProvider(AppCase):
-    class UserCredProvider(CredentialProvider):
-        def __init__(self, username, password):
-            self.username = username
-            self.password = password
-
-        def get_credential(self):
-            return self.username, self.password
-
     config_dict = {
         'REDBEAT_KEY_PREFIX': 'rb-tests:',
         'REDBEAT_REDIS_URL': 'rediss://redishost:26379/0',
         'REDBEAT_REDIS_OPTIONS': {
-            'credential_provider': UserCredProvider("test_user", "test_pass")
+            'credential_provider': UsernamePasswordCredentialProvider("test_user", "test_pass")
         },
         'REDBEAT_REDIS_USE_SSL': True,
     }
-
-    def setup(self):  # celery3
-        self.app.conf.add_defaults(deepcopy(self.config_dict))
 
     def test_redis_with_credential_provider_scheduler(self):
         redis_client = get_redis(app=self.app)
@@ -811,14 +740,6 @@ class RedisWithCredentialProvider(AppCase):
 
 
 class SentinelWithCredentialProvider(AppCase):
-    class UserCredProvider(CredentialProvider):
-        def __init__(self, username, password):
-            self.username = username
-            self.password = password
-
-        def get_credential(self):
-            return self.username, self.password
-
     config_dict = {
         'REDBEAT_KEY_PREFIX': 'rb-tests:',
         'REDBEAT_REDIS_URL': 'redis-sentinel://redis-sentinel:26379/0',
@@ -826,12 +747,9 @@ class SentinelWithCredentialProvider(AppCase):
             'sentinels': [('192.168.1.1', 26379)],
             'service_name': 'master',
             'socket_timeout': 0.1,
-            'credential_provider': UserCredProvider("test_user", "test_pass"),
+            'credential_provider': UsernamePasswordCredentialProvider("test_user", "test_pass"),
         },
     }
-
-    def setup(self):  # celery3
-        self.app.conf.add_defaults(deepcopy(self.config_dict))
 
     def test_sentinel_with_credential_provider(self):
         redis_client = get_redis(app=self.app)
