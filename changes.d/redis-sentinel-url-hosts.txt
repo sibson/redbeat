@@ -1,0 +1,2 @@
+feature, `redis-sentinel://` URLs can name the Sentinel hosts when the
+`sentinels` option is not set, instead of failing at startup with `ValueError`

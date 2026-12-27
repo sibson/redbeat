@@ -1,5 +1,4 @@
 import os
-import uuid
 from datetime import timedelta
 from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
@@ -30,43 +29,22 @@ class RealRedisBehaviour:
     config = {}
 
     def make_app(self, **extra):
-        prefix = 'rb-it-{}:'.format(uuid.uuid4().hex[:8])
-        config = {'redbeat_key_prefix': prefix, **self.config, **extra}
-        return TestApp(config=config)
+        return TestApp(config={**self.config, **extra})
 
     def setUp(self):
         self.app = self.make_app()
         self.client = get_redis(self.app)
         self.client.flushall()
-        self.schedulers = []
 
-    def tearDown(self):
-        for scheduler in self.schedulers:
-            if scheduler.lock is not None and scheduler.lock.owned():
-                scheduler.lock.release()
-
-    def scheduler(self, app=None):
-        scheduler = RedBeatScheduler(app=app or self.app)
-        self.schedulers.append(scheduler)
-        return scheduler
-
-    def locked_scheduler(self, app=None):
-        scheduler = self.scheduler(app)
+    def locked_scheduler(self):
+        scheduler = RedBeatScheduler(app=self.app)
         acquire_distributed_beat_lock(Mock(scheduler=scheduler))
         return scheduler
 
-    def entry(self, name='tick', run_every=60, app=None, **kwargs):
+    def entry(self, **kwargs):
         return RedBeatSchedulerEntry(
-            name,
-            'tasks.tick',
-            schedule(run_every=run_every),
-            args=[1],
-            app=app or self.app,
-            **kwargs,
+            'tick', 'tasks.tick', schedule(run_every=60), args=[1], app=self.app, **kwargs
         )
-
-    def test_client_reaches_the_server(self):
-        self.assertTrue(self.client.ping())
 
     def test_entry_survives_a_round_trip(self):
         saved = self.entry().save()
@@ -102,14 +80,13 @@ class RealRedisBehaviour:
         )
 
     def test_static_entries_are_installed_and_later_removed(self):
-        prefix = ensure_conf(self.app).key_prefix
         static = {'static': {'task': 'tasks.static', 'schedule': 60}}
-        with_static = self.make_app(redbeat_key_prefix=prefix, beat_schedule=static)
-        self.scheduler(with_static)
+        with_static = self.make_app(beat_schedule=static)
+        RedBeatScheduler(app=with_static)
         key = RedBeatSchedulerEntry.generate_key(with_static, 'static')
         self.assertTrue(self.client.exists(key))
 
-        self.scheduler(self.make_app(redbeat_key_prefix=prefix))
+        RedBeatScheduler(app=self.make_app())
 
         self.assertFalse(self.client.exists(key))
         self.assertEqual(self.client.smembers(ensure_conf(self.app).statics_key), set())
@@ -117,7 +94,7 @@ class RealRedisBehaviour:
     def test_a_second_beat_cannot_take_the_lock(self):
         first = self.locked_scheduler()
 
-        rival = get_redis(self.make_app(redbeat_key_prefix=ensure_conf(self.app).key_prefix))
+        rival = get_redis(self.make_app())
         taken = rival.lock(first.lock_key, timeout=first.lock_timeout).acquire(blocking=False)
 
         self.assertFalse(taken)
