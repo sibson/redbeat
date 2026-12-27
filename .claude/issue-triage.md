@@ -59,7 +59,7 @@ design.
 
 ## Repro harness
 
-Conventions are in `CLAUDE.md`. `RedBeatCase` hands you `self.app` and a
+Conventions are in `AGENTS.md`. `RedBeatCase` hands you `self.app` and a
 `fakeredis`-backed `self.app.redbeat_redis`, new for each test.
 
 ### Shape
