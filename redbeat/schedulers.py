@@ -24,6 +24,7 @@ from celery.utils.time import humanize_seconds
 from kombu.utils.objects import cached_property
 from kombu.utils.url import maybe_sanitize_url, url_to_parts
 from redis import Redis
+from redis.lock import Lock
 from redis.sentinel import MasterNotFoundError, Sentinel
 from tenacity import (
     RetryCallState,
@@ -580,15 +581,24 @@ class RedBeatScheduler(Scheduler):
     # from the backend redis database
     Entry = RedBeatSchedulerEntry
 
-    lock = None
-    exit_code = None
+    max_interval: float  # type: ignore[assignment]
+    _maybe_entry: Callable[[str, Any], RedBeatSchedulerEntry]
+
+    lock: Lock | None = None
+    exit_code: int | None = None
 
     #: The default lock timeout in seconds.
-    lock_timeout = DEFAULT_MAX_INTERVAL * 5
+    lock_timeout: float = DEFAULT_MAX_INTERVAL * 5
 
-    key_expiry_findings = ()
+    key_expiry_findings: Sequence[str] = ()
 
-    def __init__(self, app, lock_key=None, lock_timeout=None, **kwargs):
+    def __init__(
+        self,
+        app: Celery,
+        lock_key: str | None = None,
+        lock_timeout: float | None = None,
+        **kwargs: Any,
+    ) -> None:
         ensure_conf(app)  # set app.redbeat_conf
         super(RedBeatScheduler, self).__init__(app, **kwargs)
 
@@ -614,7 +624,7 @@ class RedBeatScheduler(Scheduler):
     def _redbeat_conf(self) -> RedBeatConfig:
         return ensure_conf(self.app)
 
-    def setup_schedule(self):
+    def setup_schedule(self) -> None:
         # cleanup old static schedule entries
         client = get_redis(self.app)
         previous = {key for key in client.smembers(self._redbeat_conf.statics_key)}
@@ -636,7 +646,7 @@ class RedBeatScheduler(Scheduler):
             # so we notice when any are removed at next startup
             client.sadd(self._redbeat_conf.statics_key, *self._redbeat_conf.schedule.keys())
 
-    def update_from_dict(self, dict_):
+    def update_from_dict(self, dict_: dict[str, Any]) -> None:
         for name, entry in dict_.items():
             redis_key = self.Entry.generate_key(self.app, name)
 
@@ -655,12 +665,12 @@ class RedBeatScheduler(Scheduler):
             entry.save()  # store into redis
             logger.debug("beat: Stored entry: %s", entry)
 
-    def reserve(self, entry):
+    def reserve(self, entry: ScheduleEntry) -> ScheduleEntry:  # type: ignore[override]
         new_entry = next(entry)
         return new_entry
 
     @property
-    def schedule(self):
+    def schedule(self) -> dict[str, RedBeatSchedulerEntry]:  # type: ignore[override]
         logger.debug('beat: Selecting tasks')
 
         max_due_at = to_timestamp(self.app.now())
@@ -697,7 +707,7 @@ class RedBeatScheduler(Scheduler):
 
         return d
 
-    def maybe_due(self, entry, **kwargs):
+    def maybe_due(self, entry: RedBeatSchedulerEntry, **kwargs: Any) -> float | None:
         is_due, next_time_to_run = entry.is_due()
 
         if is_due:
@@ -713,11 +723,13 @@ class RedBeatScheduler(Scheduler):
                     logger.debug('Scheduler: %s sent.', entry.task)
         return next_time_to_run
 
-    def tick(self, min=min, **kwargs):
+    def tick(self, min: Callable[..., Any] = min, **kwargs: Any) -> float:  # type: ignore[override]
         if self.lock_key:
             logger.debug('beat: Extending lock...')
             try:
-                self.lock.extend(int(self.lock_timeout), replace_ttl=True)
+                self.lock.extend(  # type: ignore[union-attr]
+                    int(self.lock_timeout), replace_ttl=True
+                )
             except redis.exceptions.LockNotOwnedError:
                 logger.error(
                     'beat: Lost lock %s to another beat; exiting. Restart this beat to run '
@@ -727,7 +739,7 @@ class RedBeatScheduler(Scheduler):
                 self.exit_code = 1
                 raise SystemExit(self.exit_code)
 
-        remaining_times = []
+        remaining_times: list[float] = []
         try:
             for entry in self.schedule.values():
                 next_time_to_run = self.maybe_due(entry, **self._maybe_due_kwargs)
@@ -738,7 +750,7 @@ class RedBeatScheduler(Scheduler):
 
         return min(remaining_times + [self.max_interval])
 
-    def close(self):
+    def close(self) -> None:
         if self.lock:
             logger.info('beat: Releasing lock')
             if self.lock.owned():
@@ -749,13 +761,13 @@ class RedBeatScheduler(Scheduler):
             raise SystemExit(self.exit_code)
 
     @property
-    def info(self):
+    def info(self) -> str:
         info = ['       . redis -> {}'.format(_sanitize_redis_url(ensure_conf(self.app).redis_url))]
         if self.lock_key:
             info.append(
                 '       . lock -> `{}` {} ({}s), {}s margin over the {}s loop interval'.format(
                     self.lock_key,
-                    humanize_seconds(self.lock_timeout),
+                    humanize_seconds(self.lock_timeout),  # type: ignore[arg-type]
                     self.lock_timeout,
                     self.lock_timeout - self.max_interval,
                     self.max_interval,
@@ -766,13 +778,13 @@ class RedBeatScheduler(Scheduler):
         return '\n'.join(info)
 
     @cached_property
-    def _maybe_due_kwargs(self):
+    def _maybe_due_kwargs(self) -> dict[str, Any]:
         """handle rename of publisher to producer"""
         return {'producer': self.producer}
 
 
 @beat_init.connect
-def acquire_distributed_beat_lock(sender=None, **kwargs):
+def acquire_distributed_beat_lock(sender: Any = None, **kwargs: Any) -> None:
     """
     Attempt to acquire lock on startup
 
