@@ -11,6 +11,7 @@ from datetime import MINYEAR, datetime, timezone
 from typing import Any
 
 import redis.exceptions
+from celery import Celery
 from celery.app import app_or_default
 from celery.beat import DEFAULT_MAX_INTERVAL  # type: ignore[attr-defined]
 from celery.beat import ScheduleEntry, Scheduler
@@ -78,7 +79,7 @@ class RetryingConnection:
         )
 
 
-def ensure_conf(app):
+def ensure_conf(app: Celery | None) -> 'RedBeatConfig':
     """
     Ensure for the given app the the redbeat_conf
     attribute is set to an instance of the RedBeatConfig
@@ -569,10 +570,10 @@ class RedBeatScheduler(Scheduler):
         ensure_conf(app)  # set app.redbeat_conf
         super(RedBeatScheduler, self).__init__(app, **kwargs)
 
-        self.lock_key = lock_key or app.redbeat_conf.lock_key
+        self.lock_key = lock_key or self._redbeat_conf.lock_key
         self.lock_timeout = (
             lock_timeout
-            or app.redbeat_conf.lock_timeout
+            or self._redbeat_conf.lock_timeout
             or self.max_interval * 5
             or self.lock_timeout
         )
@@ -584,30 +585,34 @@ class RedBeatScheduler(Scheduler):
                 )
             )
         self.key_expiry_findings = check_key_expiry(
-            get_redis(self.app), app.redbeat_conf.key_expiry_check
+            get_redis(self.app), self._redbeat_conf.key_expiry_check
         )
+
+    @property
+    def _redbeat_conf(self) -> RedBeatConfig:
+        return ensure_conf(self.app)
 
     def setup_schedule(self):
         # cleanup old static schedule entries
         client = get_redis(self.app)
-        previous = {key for key in client.smembers(self.app.redbeat_conf.statics_key)}
-        removed = previous.difference(self.app.redbeat_conf.schedule.keys())
+        previous = {key for key in client.smembers(self._redbeat_conf.statics_key)}
+        removed = previous.difference(self._redbeat_conf.schedule.keys())
 
         for name in removed:
             logger.debug("beat: Removing old static schedule entry '%s'.", name)
             with client.pipeline() as pipe:
                 RedBeatSchedulerEntry(name, app=self.app).delete()
-                pipe.srem(self.app.redbeat_conf.statics_key, name)
+                pipe.srem(self._redbeat_conf.statics_key, name)
                 pipe.execute()
 
         # setup static schedule entries
-        self.install_default_entries(self.app.redbeat_conf.schedule)
-        if self.app.redbeat_conf.schedule:
-            self.update_from_dict(self.app.redbeat_conf.schedule)
+        self.install_default_entries(self._redbeat_conf.schedule)
+        if self._redbeat_conf.schedule:
+            self.update_from_dict(self._redbeat_conf.schedule)
 
             # keep track of static schedule entries,
             # so we notice when any are removed at next startup
-            client.sadd(self.app.redbeat_conf.statics_key, *self.app.redbeat_conf.schedule.keys())
+            client.sadd(self._redbeat_conf.statics_key, *self._redbeat_conf.schedule.keys())
 
     def update_from_dict(self, dict_):
         for name, entry in dict_.items():
@@ -640,11 +645,11 @@ class RedBeatScheduler(Scheduler):
         client = get_redis(self.app)
 
         with client.pipeline() as pipe:
-            pipe.zrangebyscore(self.app.redbeat_conf.schedule_key, 0, max_due_at)
+            pipe.zrangebyscore(self._redbeat_conf.schedule_key, 0, max_due_at)
 
             # peek into the next tick to accuratly calculate sleep between ticks
             pipe.zrangebyscore(
-                self.app.redbeat_conf.schedule_key,
+                self._redbeat_conf.schedule_key,
                 '({}'.format(max_due_at),
                 max_due_at + self.max_interval,
                 start=0,
@@ -663,7 +668,7 @@ class RedBeatScheduler(Scheduler):
                     'means Redis evicted or expired it',
                     key,
                 )
-                client.zrem(self.app.redbeat_conf.schedule_key, key)
+                client.zrem(self._redbeat_conf.schedule_key, key)
                 continue
 
             d[entry.name] = entry
@@ -723,7 +728,7 @@ class RedBeatScheduler(Scheduler):
 
     @property
     def info(self):
-        info = ['       . redis -> {}'.format(_sanitize_redis_url(self.app.redbeat_conf.redis_url))]
+        info = ['       . redis -> {}'.format(_sanitize_redis_url(ensure_conf(self.app).redis_url))]
         if self.lock_key:
             info.append(
                 '       . lock -> `{}` {} ({}s), {}s margin over the {}s loop interval'.format(
