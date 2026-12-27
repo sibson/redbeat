@@ -212,6 +212,7 @@ dev = [
     { name = "fakeredis", extra = ["lua"] },
     { name = "flake8" },
     { name = "flake8-black" },
+    { name = "flake8-datetimez" },
     { name = "flake8-isort" },
     { name = "mypy" },
     { name = "pytz" },
@@ -237,6 +238,7 @@ dev = [
     { name = "fakeredis", extras = ["lua"], specifier = ">=2.27.0" },
     { name = "flake8" },
     { name = "flake8-black" },
+    { name = "flake8-datetimez" },
     { name = "flake8-isort" },
     { name = "mypy" },
     { name = "pytz" },
@@ -509,6 +511,18 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/d6/c5/99d47b42d31cb820b81f9aa86c63eb6221a1a23e7b3d15e6d528a17457d7/flake8_black-0.4.0.tar.gz", hash = "sha256:bf226868f695dee48d55ff6d7747e900709bfd6f605b7a378c70e711e3fc26cb", size = 13706, upload-time = "2025-09-21T18:56:37.822Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/85/b0/692cb58998c21c0f2348bd128171173455515b164be89bec195eeb8c5d8a/flake8_black-0.4.0-py3-none-any.whl", hash = "sha256:288762d0c9ea065782d87eeecbcc20c69079d17fe1d0f0445f0eb0b0ffb80c39", size = 10145, upload-time = "2025-09-21T18:56:36.597Z" },
+]
+
+[[package]]
+name = "flake8-datetimez"
+version = "26.8.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "flake8" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/79/ff/b98f28ae220fd550f779f11153b9d9d05ee2faa843d1f3222999a606cccb/flake8_datetimez-26.8.1.tar.gz", hash = "sha256:d060f3d2d4092e0d82509e00643745e68a9d7ad00842db5ff55a2dc25c0d86c8", size = 7639, upload-time = "2026-08-12T11:49:40.943Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/64/d9/730eef56d8e1388a1c01eb21e0119e16a2438903ac3f5f351834f7372244/flake8_datetimez-26.8.1-py3-none-any.whl", hash = "sha256:d85ea6a934dbe46703867348c7c7c626c3ccd06dfd2c06b90c8001c3ad0e64ef", size = 8278, upload-time = "2026-08-12T11:49:39.637Z" },
 ]
 
 [[package]]

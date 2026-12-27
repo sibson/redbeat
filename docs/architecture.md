@@ -84,6 +84,23 @@ A disabled entry is never advanced: once its score passes, beat wakes every
 5 s to reload it. An exhausted schedule's `-1` score keeps it out of every
 tick.
 
+## Timezones
+
+Rules for any change that handles a `datetime`:
+
+- **A moment in time is aware, and compared or subtracted in UTC.** This
+  covers `last_run_at`, `due_at` and "now". Python subtracts two datetimes
+  that share a timezone by their wall clocks, which is an hour off across a
+  clock change. `last_run_at` itself stays in the app timezone until RedBeat
+  requires Celery 5.7: older versions read a crontab's hour straight from it
+  ([#401](https://github.com/sibson/redbeat/issues/401)).
+- **A recurring wall-clock time keeps its named timezone.** "09:00 in New
+  York" is a different UTC time in summer and winter, so do not convert an
+  rrule's `dtstart` to UTC or to a fixed offset.
+- **A naive value is read as UTC.** Callers and other programs can pass one,
+  so make it aware where it enters. Never create one: `make lint` rejects
+  calls such as `datetime.utcnow()` and `datetime.now()` without a timezone.
+
 ## Startup
 
 ```mermaid

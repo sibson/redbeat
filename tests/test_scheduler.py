@@ -1,7 +1,7 @@
 import ssl
 import unittest
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 from unittest.mock import MagicMock, Mock, patch
 
@@ -26,11 +26,15 @@ from redbeat.schedulers import (
 from tests.basecase import AppCase, RedBeatCase
 
 
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
 class mocked_schedule(schedule):
     def __init__(self, remaining):
         self._remaining = maybe_timedelta(remaining)
         self.run_every = timedelta(seconds=1)
-        self.nowfun = datetime.utcnow
+        self.nowfun = utcnow
 
     def remaining_estimate(self, last_run_at):
         return self._remaining
@@ -38,7 +42,7 @@ class mocked_schedule(schedule):
 
 class mocked_expired_schedule(schedule):
     def __init__(self):
-        self.nowfun = datetime.utcnow
+        self.nowfun = utcnow
         self.run_every = Mock()
         self.run_every.total_seconds.return_value = 1
 
@@ -253,7 +257,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
             name='now',
             args=[],
             s=due_now,
-            last_run_at=datetime.utcnow() - timedelta(seconds=1),
+            last_run_at=self.app.now() - timedelta(seconds=1),
         ).save()
 
         with patch.object(self.s, 'send_task') as send_task:
@@ -294,7 +298,7 @@ class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
         self, mock_entry_save: MagicMock, mock_from_key: MagicMock
     ) -> None:
         mock_entry_from_redis_key = mock_from_key.return_value
-        mock_entry_from_redis_key.last_run_at = datetime.now()
+        mock_entry_from_redis_key.last_run_at = self.app.now()
 
         self.s.update_from_dict(
             dict_={'task_name': {'task': 'tasks.task_name', 'schedule': timedelta(seconds=30)}}

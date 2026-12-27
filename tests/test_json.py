@@ -32,7 +32,7 @@ class JSONTestCase(TestCase):
 
     def now(self, **kwargs):
         d = self.datetime_as_dict(**kwargs)
-        dt = datetime(d.pop('year'), d.pop('month'), d.pop('day'), **d)
+        dt = datetime(d.pop('year'), d.pop('month'), d.pop('day'), **d)  # noqa: DTZ001
         return dt
 
     def schedule(self, **kwargs):

@@ -55,6 +55,7 @@ dev = [
     "mypy",
     "celery-types",
     "types-python-dateutil",
+    "flake8-datetimez",
 ]
 
 [tool.hatch.build.targets.wheel]

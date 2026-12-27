@@ -23,6 +23,8 @@ Two harness conventions in `tests/basecase.py`:
 single quotes (`skip-string-normalization`), isort `profile = hug`. CI enforces
 it, so run it before pushing. It also runs mypy on `redbeat/`; type hints are there to
 catch bugs internally, with no `py.typed` and no typing promise to users.
+flake8-datetimez rejects naive datetimes; the rules are under "Timezones" in
+`docs/architecture.md`.
 
 Every user-visible change gets a changelog fragment in `changes.d/`; name and
 format are in `changes.d/README.md`. Don't

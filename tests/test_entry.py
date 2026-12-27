@@ -149,7 +149,7 @@ class test_RedBeatEntry(RedBeatCase):
         self.assertIsNone(score)
 
     def test_due_at_never_run(self):
-        entry = self.create_entry(last_run_at=datetime.min)
+        entry = self.create_entry(last_run_at=datetime.min.replace(tzinfo=timezone.utc))
 
         before = entry._default_now()
         due_at = entry.due_at
