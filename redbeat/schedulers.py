@@ -166,6 +166,12 @@ def get_redis(app=None):
                 for key in ('socket_timeout', 'username', 'password', 'credential_provider')
                 if key in redis_options
             }
+            if 'socket_timeout' not in redis_options and redis.VERSION < (8,):
+                logger.warning(
+                    'beat: No socket_timeout is set for Sentinel, and redis-py before 8.0 has '
+                    'no default, so RedBeat can hang if the Redis master freezes; set '
+                    'socket_timeout in redbeat_redis_options'
+                )
             if conf.redis_use_ssl is True:
                 connection_kwargs['ssl'] = True
             elif isinstance(conf.redis_use_ssl, dict):
