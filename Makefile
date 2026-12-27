@@ -1,4 +1,4 @@
-.PHONY: build docs unittests test setup lint clean veryclean clean-venv version integration integration-test integration-up integration-down
+.PHONY: build docs unittests test setup lint clean veryclean clean-venv version integration integration-test integration-up integration-down release-preview release release-minor release-major release-tag
 
 ifeq ($(shell command -v uv 2>/dev/null),)
 $(error uv is required. See https://astral.sh/uv/install.sh)
@@ -57,11 +57,9 @@ integration-test:
 docs:
 	uv run --locked --extra docs mkdocs build --strict
 
-.PHONY: release-preview
 release-preview:
 	@scripts/release-notes.sh
 
-.PHONY: release release-minor release-major
 release:
 	scripts/release.sh stable
 release-minor:
@@ -69,7 +67,6 @@ release-minor:
 release-major:
 	scripts/release.sh major
 
-.PHONY: release-tag
 release-tag:
 	scripts/release-tag.sh
 

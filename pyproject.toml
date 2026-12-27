@@ -51,7 +51,6 @@ dev = [
     "flake8-black",
     "flake8-isort",
     "fakeredis[lua]>=2.27.0",
-    "celery-redbeat[docs]",
 ]
 
 [tool.hatch.build.targets.wheel]
