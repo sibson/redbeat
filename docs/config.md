@@ -43,7 +43,10 @@ own retries. If `retry_period` is not set, RedBeat adds no retries.
 ## `redbeat_redis_use_ssl`
 
 `True`, or a dict of additional SSL options, for `rediss://` and Sentinel
-connections. For Sentinel it is what turns TLS on. Defaults to the value of [`broker_use_ssl`][broker_use_ssl].
+connections. Defaults to the value of [`broker_use_ssl`][broker_use_ssl].
+
+With Sentinel, this setting turns TLS on for the connection to the Redis
+master only. The Sentinel servers have [their own option](#sentinel-support).
 
 ## `redbeat_key_prefix`
 
@@ -153,6 +156,9 @@ Some notes about the configuration:
 - `sentinel_kwargs` is optional and is passed to `redis.Sentinel()`.
   For example, if sentinel has set a password, `sentinel_kwargs` can be
   set to `{'password': 'sentinel_password'}`
+- connections to the Sentinel servers use TLS only if `sentinel_kwargs` has
+  `'ssl': True`. Without it the Sentinel password is sent in clear text, even
+  when `redbeat_redis_use_ssl` is set.
 - `username`, `password`, `socket_timeout` and `credential_provider` are passed
   to the connection. Other redis-py options are ignored.
 
