@@ -1,3 +1,3 @@
-breaking, beat refuses to start with `ImproperlyConfigured` when the lock is
+bugfix, beat refuses to start with `ImproperlyConfigured` when the lock is
 enabled and `redbeat_lock_timeout` is not greater than
 `beat_max_loop_interval`; raise the timeout or lower the interval, fixes #92
