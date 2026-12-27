@@ -71,7 +71,7 @@ talk to either server; it is the only supported client library.
 
 See [CONTRIBUTING.md](https://github.com/sibson/redbeat/blob/main/CONTRIBUTING.md).
 
-To run a sample Beat instance from a checkout:
+To run a sample Beat instance from a checkout, once the environment is set up:
 
 ```console
 celery --config exampleconf beat
