@@ -42,8 +42,8 @@ own retries. If `retry_period` is not set, RedBeat adds no retries.
 
 ## `redbeat_redis_use_ssl`
 
-A dict of additional SSL options for `rediss://` and Sentinel connections,
-defaults to the value of [`broker_use_ssl`][broker_use_ssl].
+`True`, or a dict of additional SSL options, for `rediss://` and Sentinel
+connections. For Sentinel it is what turns TLS on. Defaults to the value of [`broker_use_ssl`][broker_use_ssl].
 
 ## `redbeat_key_prefix`
 

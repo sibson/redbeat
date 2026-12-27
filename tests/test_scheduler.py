@@ -13,6 +13,7 @@ from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
 from redis.exceptions import ConnectionError
+from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
 
 from redbeat import RedBeatScheduler
 from redbeat.schedulers import (
@@ -538,6 +539,33 @@ class SentinelRedBeatCase(AppCase):
         redis_client = get_redis(app=self.app)
         client_connection_kwargs = redis_client.connection_pool.connection_kwargs
         assert client_connection_kwargs.get('username') == 'acl-user'
+
+
+class SentinelUseSSLCase(AppCase):
+    def setup(self):
+        pass
+
+    def connection_class(self, **config):
+        self.app.conf.update(
+            redbeat_redis_url='redis-sentinel://redis-sentinel:26379/0',
+            redbeat_redis_options={'sentinels': [('192.168.1.1', 26379)]},
+            **config,
+        )
+        return get_redis(app=self.app).connection_pool.connection_class
+
+    def test_true_turns_on_tls(self):
+        for setting in ('redbeat_redis_use_ssl', 'broker_use_ssl'):
+            with self.subTest(setting=setting):
+                self.setUp()
+                self.assertIs(
+                    self.connection_class(**{setting: True}), SentinelManagedSSLConnection
+                )
+
+    def test_false_overrides_the_broker_setting(self):
+        self.assertIs(
+            self.connection_class(redbeat_redis_use_ssl=False, broker_use_ssl=True),
+            SentinelManagedConnection,
+        )
 
 
 class SentinelSchemeAliasRedBeatCase(AppCase):
