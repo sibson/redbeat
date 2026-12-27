@@ -53,6 +53,24 @@ identifiers already do that. Don't reference the current task, fix, or
 callers ("used by X", "added for the Y flow", "handles the case from issue
 #123") -- that belongs in the commit message, not the code.
 
+# Code Style
+
+For new and changed code.
+
+- Keep functions short.
+- Use Celery's own hooks and names: subclass or override rather than wrap,
+  even when its naming isn't PEP 8.
+- Call Redis and other libraries directly. No wrapper layer, mode, option or
+  private helper until something needs it.
+- Group related Redis writes in one `with ... pipeline() as pipe:` block.
+- Write short tests: a factory or helper, one action, then a check of the
+  result. Prefer `fakeredis` to mocks.
+- Use a lookup table rather than a long `if`/`elif` chain.
+- Put guard clauses first, then the plain path.
+- Raise builtin exceptions before defining custom ones.
+- Catch the narrowest exception that fits, and never let a failure pass
+  silently.
+
 # Release Process
 
 Release only through the steps in `DEVELOP.md`. Never pick the release
