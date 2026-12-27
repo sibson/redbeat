@@ -1,1 +1,2 @@
-build, support Python 3.14 and 3.15
+build, declare support for Python 3.14 and 3.15 and run the test suite on
+both in CI
