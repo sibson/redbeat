@@ -1,9 +1,15 @@
-from datetime import timezone
+from collections.abc import Sequence
+from datetime import datetime, timedelta, timezone
+from typing import Any, Literal, TypeAlias
 
 from celery.schedules import BaseSchedule as schedule
 from celery.schedules import schedstate
 from dateutil.rrule import DAILY, HOURLY, MINUTELY, MONTHLY, SECONDLY, WEEKLY, YEARLY
 from dateutil.rrule import rrule as dateutil_rrule
+from dateutil.rrule import weekday
+
+Frequency: TypeAlias = Literal[0, 1, 2, 3, 4, 5, 6]
+IntOrInts: TypeAlias = int | Sequence[int]
 
 
 class rrule(schedule):
@@ -15,7 +21,7 @@ class rrule(schedule):
         'byhour: {0.byhour}, byminute: {0.byminute}, bysecond: {0.bysecond}>'
     )
 
-    FREQ_MAP = {
+    FREQ_MAP: dict[str, Frequency] = {
         'YEARLY': YEARLY,
         'MONTHLY': MONTHLY,
         'WEEKLY': WEEKLY,
@@ -27,24 +33,24 @@ class rrule(schedule):
 
     def __init__(
         self,
-        freq,
-        dtstart=None,
-        interval=1,
-        wkst=None,
-        count=None,
-        until=None,
-        bysetpos=None,
-        bymonth=None,
-        bymonthday=None,
-        byyearday=None,
-        byeaster=None,
-        byweekno=None,
-        byweekday=None,
-        byhour=None,
-        byminute=None,
-        bysecond=None,
-        **kwargs,
-    ):
+        freq: str | Frequency,
+        dtstart: datetime | None = None,
+        interval: int = 1,
+        wkst: weekday | int | None = None,
+        count: int | None = None,
+        until: datetime | None = None,
+        bysetpos: IntOrInts | None = None,
+        bymonth: IntOrInts | None = None,
+        bymonthday: IntOrInts | None = None,
+        byyearday: IntOrInts | None = None,
+        byeaster: IntOrInts | None = None,
+        byweekno: IntOrInts | None = None,
+        byweekday: IntOrInts | weekday | Sequence[weekday] | None = None,
+        byhour: IntOrInts | None = None,
+        byminute: IntOrInts | None = None,
+        bysecond: IntOrInts | None = None,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(**kwargs)
 
         if type(freq) is str:
@@ -55,7 +61,7 @@ class rrule(schedule):
         dtstart = self.maybe_make_aware(dtstart) if dtstart else self.maybe_make_aware(self.now())
         until = self.maybe_make_aware(until) if until else None
 
-        self.freq = freq
+        self.freq: Frequency = freq  # type: ignore[assignment]
         self.dtstart = dtstart
         self.interval = interval
         self.wkst = wkst
@@ -72,7 +78,7 @@ class rrule(schedule):
         self.byminute = byminute
         self.bysecond = bysecond
         self.rrule = dateutil_rrule(
-            freq,
+            self.freq,
             dtstart,
             interval,
             wkst,
@@ -90,7 +96,9 @@ class rrule(schedule):
             bysecond,
         )
 
-    def remaining_estimate(self, last_run_at):
+    def remaining_estimate(  # type: ignore[override]
+        self, last_run_at: datetime
+    ) -> timedelta | None:
         last_run_at = self.maybe_make_aware(last_run_at)
         next_run = self.rrule.after(last_run_at)
         if next_run:
@@ -100,10 +108,10 @@ class rrule(schedule):
             return delta
         return None
 
-    def is_due(self, last_run_at):
+    def is_due(self, last_run_at: datetime) -> schedstate:
         rem_delta = self.remaining_estimate(last_run_at)
         if rem_delta is not None:
-            rem = max(rem_delta.total_seconds(), 0)
+            rem: float | None = max(rem_delta.total_seconds(), 0)
             due = rem == 0
             if due:
                 rem_delta = self.remaining_estimate(self.now())
@@ -111,13 +119,13 @@ class rrule(schedule):
                     rem = max(rem_delta.total_seconds(), 0)
                 else:
                     rem = None
-            return schedstate(due, rem)
-        return schedstate(False, None)
+            return schedstate(due, rem)  # type: ignore[arg-type]
+        return schedstate(False, None)  # type: ignore[arg-type]
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return self.RRULE_REPR.format(self)
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type, tuple[Any, ...], dict[str, Any]]:
         return (
             self.__class__,
             (
@@ -138,5 +146,5 @@ class rrule(schedule):
                 self.byminute,
                 self.bysecond,
             ),
-            {'nowfun': self.nowfun},
+            {'nowfun': self.nowfun},  # type: ignore[attr-defined]
         )
