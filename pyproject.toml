@@ -85,12 +85,5 @@ profile = "hug"
 packages = ["redbeat"]
 python_version = "3.11"
 warn_unused_ignores = true
-
-[[tool.mypy.overrides]]
-module = [
-    "redbeat.checks",
-    "redbeat.decoder",
-    "redbeat.schedules",
-]
 disallow_untyped_defs = true
 check_untyped_defs = true
