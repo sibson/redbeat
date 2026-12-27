@@ -1,3 +1,2 @@
-bugfix, `RedBeatSchedulerEntry.due_at` adds the remaining time to the current time instead
-of to `last_run_at`, so an entry whose `last_run_at` is old no longer gets an early score
-and is no longer re-read from Redis on every tick until it runs, fixes #210
+bugfix, an entry with an old `last_run_at` is no longer re-read from Redis
+on every tick until it runs, fixes #210
