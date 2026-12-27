@@ -19,7 +19,8 @@ Two harness conventions in `tests/basecase.py`:
   celery convention. It is style only: unittest collects any `TestCase`
   subclass.
 
-Run `make lint` before pushing; CI enforces it.
+Run `make lint` before pushing; CI enforces it. Use single quotes, which it does
+not check.
 
 Every user-visible change gets a changelog fragment; see
 `changes.d/README.md`. Don't edit `CHANGES.txt` in a PR.
