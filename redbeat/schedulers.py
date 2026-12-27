@@ -7,8 +7,9 @@
 import json
 import ssl
 import warnings
-from datetime import MINYEAR, datetime, timezone
-from typing import Any
+from collections.abc import Callable, Sequence
+from datetime import MINYEAR, datetime, timedelta, timezone
+from typing import Any, Self
 
 import redis.exceptions
 from celery import Celery
@@ -16,7 +17,7 @@ from celery.app import app_or_default
 from celery.beat import DEFAULT_MAX_INTERVAL  # type: ignore[attr-defined]
 from celery.beat import ScheduleEntry, Scheduler
 from celery.exceptions import ImproperlyConfigured
-from celery.schedules import maybe_schedule
+from celery.schedules import BaseSchedule, maybe_schedule
 from celery.signals import beat_init
 from celery.utils.log import get_logger
 from celery.utils.time import humanize_seconds
@@ -365,23 +366,25 @@ class RedBeatConfig:
 
 class RedBeatSchedulerEntry(ScheduleEntry):
     _meta = None
+    name: str
+    _default_now: Callable[[], datetime]
 
     def __init__(
         self,
-        name=None,
-        task=None,
-        schedule=None,
-        args=None,
-        kwargs=None,
-        enabled=True,
-        options=None,
-        **clsargs,
-    ):
+        name: str | None = None,
+        task: str | None = None,
+        schedule: BaseSchedule | float | timedelta | None = None,
+        args: Sequence[Any] | None = None,
+        kwargs: dict[str, Any] | None = None,
+        enabled: bool = True,
+        options: dict[str, Any] | None = None,
+        **clsargs: Any,
+    ) -> None:
         super().__init__(
             name=str(name),
             task=task,
-            schedule=schedule,
-            args=args,
+            schedule=schedule,  # type: ignore[arg-type]
+            args=args,  # type: ignore[arg-type]
             kwargs=kwargs,
             options=options,
             **clsargs,
@@ -394,15 +397,17 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         return ensure_conf(self.app)
 
     @property
-    def schedule(self):
+    def schedule(self) -> BaseSchedule | None:
         return self.__dict__['schedule']
 
     @schedule.setter
-    def schedule(self, value):
-        self.__dict__['schedule'] = maybe_schedule(value, app=self.app)
+    def schedule(self, value: BaseSchedule | float | timedelta | None) -> None:
+        self.__dict__['schedule'] = maybe_schedule(value, app=self.app)  # type: ignore[arg-type]
 
     @staticmethod
-    def load_definition(key, app=None, definition=None):
+    def load_definition(
+        key: str, app: Celery | None = None, definition: Any = None
+    ) -> dict[str, Any]:
         if definition is None:
             definition = get_redis(app).hget(key, 'definition')
 
@@ -414,15 +419,15 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         return definition
 
     @staticmethod
-    def decode_definition(definition):
+    def decode_definition(definition: str) -> dict[str, Any]:
         return json.loads(definition, cls=RedBeatJSONDecoder)
 
     @staticmethod
-    def load_meta(key, app=None):
+    def load_meta(key: str, app: Celery | None = None) -> dict[str, Any]:
         return RedBeatSchedulerEntry.decode_meta(get_redis(app).hget(key, 'meta'))
 
     @staticmethod
-    def decode_meta(meta, app=None):
+    def decode_meta(meta: str | None, app: Celery | None = None) -> dict[str, Any]:
         if not meta:
             return {'last_run_at': None}
 
@@ -433,7 +438,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         return ensure_conf(app).key_prefix + name
 
     @classmethod
-    def from_key(cls, key, app=None):
+    def from_key(cls, key: str, app: Celery | None = None) -> Self:
         ensure_conf(app)
         with get_redis(app).pipeline() as pipe:
             pipe.hget(key, 'definition')
@@ -454,16 +459,16 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         return entry
 
     @classmethod
-    def from_name(cls, name, app=None):
+    def from_name(cls, name: str, app: Celery | None = None) -> Self:
         return cls.from_key(cls.generate_key(app, name), app=app)
 
     @property
-    def due_at(self):
+    def due_at(self) -> datetime | None:
         # never run => due now
         if self.last_run_at is None:
             return self._default_now()
 
-        delta = self.schedule.remaining_estimate(self.last_run_at)
+        delta = self.schedule.remaining_estimate(self.last_run_at)  # type: ignore[union-attr]
         # if no delta, means no more events after the last_run_at.
         if delta is None:
             return None
@@ -479,11 +484,11 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         return now + delta
 
     @property
-    def key(self):
+    def key(self) -> str:
         return self.generate_key(app=self.app, name=self.name)
 
     @property
-    def score(self):
+    def score(self) -> int:
         """return UTC based UNIX timestamp"""
         if self.due_at is None:
             # Scores < zero are ignored on each tick.
@@ -491,10 +496,10 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         return to_timestamp(self.due_at)
 
     @property
-    def rank(self):
+    def rank(self) -> int | None:
         return get_redis(self.app).zrank(self._redbeat_conf.schedule_key, self.key)
 
-    def save(self):
+    def save(self) -> Self:
         definition = {
             'name': self.name,
             'task': self.task,
@@ -515,14 +520,16 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
         return self
 
-    def delete(self):
+    def delete(self) -> None:
         with get_redis(self.app).pipeline() as pipe:
             pipe.zrem(self._redbeat_conf.schedule_key, self.key)
             pipe.delete(self.key)
             pipe.execute()
 
-    def _next_instance(self, last_run_at=None, only_update_last_run_at=False):
-        entry = super()._next_instance(last_run_at=last_run_at)
+    def _next_instance(
+        self, last_run_at: datetime | None = None, only_update_last_run_at: bool = False
+    ) -> Self:
+        entry = super()._next_instance(last_run_at=last_run_at)  # type: ignore[misc]
 
         if only_update_last_run_at:
             # rollback the update to total_run_count
@@ -542,7 +549,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
     __next__ = next = _next_instance
 
-    def reschedule(self, last_run_at=None):
+    def reschedule(self, last_run_at: datetime | None = None) -> None:
         self.last_run_at = last_run_at or self._default_now()
         meta = {
             'last_run_at': self.last_run_at,
@@ -553,12 +560,18 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             pipe.zadd(self._redbeat_conf.schedule_key, {self.key: self.score})
             pipe.execute()
 
-    def is_due(self):
+    def is_due(self) -> tuple[bool, float | None]:  # type: ignore[override]
         if not self.enabled:
             return False, 5.0  # 5 second delay for re-enable.
 
-        return self.schedule.is_due(
-            self.last_run_at or datetime(MINYEAR, 1, 2, tzinfo=self.schedule.tz)
+        return self.schedule.is_due(  # type: ignore[union-attr]
+            self.last_run_at
+            or datetime(
+                MINYEAR,
+                1,
+                2,
+                tzinfo=self.schedule.tz,  # type: ignore[arg-type, union-attr]
+            )
         )
 
 
