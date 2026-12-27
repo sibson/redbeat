@@ -89,6 +89,23 @@ class test_rrule_is_due(TestCase):
         self.assertEqual(next, None)
 
 
+class test_rrule_remaining_estimate_across_clock_change(TestCase):
+    NEW_YORK = ZoneInfo('America/New_York')
+
+    def remaining(self, now, dtstart):
+        now = now.replace(tzinfo=self.NEW_YORK)
+        r = rrule('DAILY', dtstart=dtstart.replace(tzinfo=self.NEW_YORK), nowfun=lambda: now)
+        return r.remaining_estimate(now)
+
+    def test_night_is_an_hour_longer_when_clocks_go_back(self):
+        remaining = self.remaining(datetime(2025, 11, 1, 22), dtstart=datetime(2025, 10, 1, 9))
+        self.assertEqual(remaining, timedelta(hours=12))
+
+    def test_night_is_an_hour_shorter_when_clocks_go_forward(self):
+        remaining = self.remaining(datetime(2025, 3, 8, 22), dtstart=datetime(2025, 2, 1, 9))
+        self.assertEqual(remaining, timedelta(hours=10))
+
+
 class test_rrule_copy(TestCase):
     ARGS = {
         'freq': MONTHLY,

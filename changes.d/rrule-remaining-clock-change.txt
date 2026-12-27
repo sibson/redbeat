@@ -1,0 +1,3 @@
+bugfix, `rrule.remaining_estimate` counts real time when the clocks change
+before the next occurrence; it was an hour off when `dtstart` and the app
+used the same timezone

@@ -1,3 +1,5 @@
+from datetime import timezone
+
 from celery.schedules import BaseSchedule as schedule
 from celery.schedules import schedstate
 from dateutil.rrule import DAILY, HOURLY, MINUTELY, MONTHLY, SECONDLY, WEEKLY, YEARLY
@@ -94,7 +96,7 @@ class rrule(schedule):
         if next_run:
             next_run = self.maybe_make_aware(next_run)
             now = self.maybe_make_aware(self.now())
-            delta = next_run - now
+            delta = next_run.astimezone(timezone.utc) - now.astimezone(timezone.utc)
             return delta
         return None
 
