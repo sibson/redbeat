@@ -35,26 +35,19 @@ Configure RedBeat settings in your Celery configuration file:
 redbeat_redis_url = "redis://localhost:6379/1"
 ```
 
-Then specify the scheduler when running Celery Beat:
+Then start Beat with RedBeat's scheduler:
 
 ```console
 celery -A <celery_app_file_path>.<celery_app_instance_name> beat -S redbeat.RedBeatScheduler
 ```
 
-If using the embedded beat in a worker process (like in development), specify the scheduler like so:
+Or run Beat inside a worker, in development for example:
 
 ```console
 celery -A <celery_app_file_path>.<celery_app_instance_name> worker --beat --scheduler redbeat.RedBeatScheduler
 ```
 
-RedBeat uses a distributed lock to prevent multiple instances running.
-To disable this feature, set:
-
-```python
-redbeat_lock_key = None
-```
-
-More details available on [Read the Docs](https://redbeat.readthedocs.io/en/latest/)
+More details are available on [Read the Docs](https://redbeat.readthedocs.io/en/latest/).
 
 ## Server compatibility
 

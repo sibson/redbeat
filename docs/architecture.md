@@ -5,9 +5,26 @@ must keep, rules that span modules, and constraints Celery and redis-py
 impose. User-facing behaviour can be found in [Configuration](config.md),
 and [Creating Tasks](tasks.md).
 
-At its core RedBeat uses a Sorted Set to store the schedule as a priority
-queue. Task details are stored within a hash key mapping to the task
-definition and metadata.
+## Redis data model
+
+| Key | Type | Contents |
+| --- | --- | --- |
+| `redbeat::schedule` | sorted set | Member: entry key. Score: when beat should next look at it, whole epoch seconds (UTC), or `-1` when the schedule has no further runs. |
+| `redbeat:<name>` | hash | `definition` and `meta`, both JSON. Shapes: [definition](tasks.md#from-any-language), [Metadata](tasks.md#metadata). |
+| `redbeat::statics` | set | Names of entries that came from `beat_schedule` at the last startup. |
+| `redbeat::lock` | string | Lock token, TTL `redbeat_lock_timeout`. |
+
+A bad hash another program wrote fails by exception type:
+
+- A `KeyError` anywhere in loading, including a missing hash or a decoder
+  missing a required field such as an interval without `relative`, is
+  treated as an evicted hash: logged at ERROR, the member is removed from
+  the sorted set, and any hash stays. Only a tick that loads the member does
+  this, so a `-1` member is never removed.
+- Any other exception (a definition field the constructor rejects, invalid
+  JSON) propagates out of `tick()`, which catches only `RuntimeError`. Celery's
+  `Service.start` catches only `SystemExit` and `KeyboardInterrupt`, so beat
+  exits, and exits again on every restart until the hash is fixed.
 
 ## Invariants
 
@@ -16,7 +33,7 @@ definition and metadata.
   format: [`redbeat_key_prefix`](config.md#redbeat_key_prefix).
 - **The sorted-set member is the full entry key**, not the task name, and
   the definition's `name` must match it
-  ([direct insert](tasks.md#creating-tasks)): `next()` writes meta and score
+  ([direct insert](tasks.md#from-any-language)): `next()` writes meta and score
   to `prefix + name`.
 - **The score is an index, not the truth.** `is_due()` on the loaded hash
   decides whether an entry runs; the score only decides when beat looks at
@@ -38,8 +55,7 @@ definition and metadata.
   field to `definition` or `meta` breaks older beats: they pass it to the entry
   constructor, which raises `TypeError`, and beat exits.
 - **Do not add an expiry to any key but the lock.** The eviction check
-  accepts `volatile-*` policies on that basis
-  ([Redis requirements](config.md#redis-requirements)).
+  accepts `volatile-*` policies on that basis.
 - **Only `setup_schedule` writes the statics set.** It deletes only names
   recorded there, so entries saved through the API survive restarts unless
   they share a `beat_schedule` name.
@@ -48,27 +64,6 @@ definition and metadata.
   Sentinel branch of `get_redis()` builds its master client from the cached
   `Sentinel`. Tests rely on assigning `app.redbeat_redis` directly
   (`tests/basecase.py`).
-
-## Redis data model
-
-| Key | Type | Contents |
-| --- | --- | --- |
-| `redbeat::schedule` | sorted set | Member: entry key. Score: when beat should next look at it, whole epoch seconds (UTC), or `-1` when the schedule has no further runs. |
-| `redbeat:<name>` | hash | `definition` and `meta`, both JSON. Shapes: [Creating Tasks](tasks.md), [Metadata](tasks.md#metadata). |
-| `redbeat::statics` | set | Names of entries that came from `beat_schedule` at the last startup. |
-| `redbeat::lock` | string | Lock token, TTL `redbeat_lock_timeout`. |
-
-A bad hash another program wrote fails by exception type:
-
-- A `KeyError` anywhere in loading, including a missing hash or a decoder
-  missing a required field such as an interval without `relative`, is
-  treated as an evicted hash: logged at ERROR, the member is removed from
-  the sorted set, and any hash stays. Only a tick that loads the member does
-  this, so a `-1` member is never removed.
-- Any other exception (a definition field the constructor rejects, invalid
-  JSON) propagates out of `tick()`, which catches only `RuntimeError`. Celery's
-  `Service.start` catches only `SystemExit` and `KeyboardInterrupt`, so beat
-  exits, and exits again on every restart until the hash is fixed.
 
 ## Due time and score
 
