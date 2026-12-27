@@ -161,9 +161,11 @@ Some notes about the configuration:
   text, even when `redbeat_redis_use_ssl` is set.
 - `username`, `password`, `socket_timeout` and `credential_provider` are passed
   to the connection. Other redis-py options are ignored.
-- set `socket_timeout`. Without it a master that stops answering but leaves
-  its connections open blocks the client, even after Sentinel has promoted
-  another one.
+- `socket_timeout` defaults to redis-py's own default: 5 seconds from redis-py
+  8.0, none before that. Set it on older versions. Without a timeout, a master
+  that stops answering but leaves its connections open blocks beat for good,
+  even after Sentinel has promoted another one. Set `retry_period` as well, so
+  that beat retries after a timeout instead of failing.
 
 RedBeat also accepts celery's native sentinel URL, so the broker settings
 can be reused as they are:
