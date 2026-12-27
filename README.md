@@ -38,13 +38,13 @@ redbeat_redis_url = "redis://localhost:6379/1"
 Then start Beat with RedBeat's scheduler:
 
 ```console
-celery beat -A <celery_app_file_path>.<celery_app_instance_name> -S redbeat.RedBeatScheduler
+celery -A <celery_app_file_path>.<celery_app_instance_name> beat -S redbeat.RedBeatScheduler
 ```
 
 Or run Beat inside a worker, in development for example:
 
 ```console
-celery worker --beat --scheduler redbeat.RedBeatScheduler ...
+celery -A <celery_app_file_path>.<celery_app_instance_name> worker --beat --scheduler redbeat.RedBeatScheduler
 ```
 
 More details are available on [Read the Docs](https://redbeat.readthedocs.io/en/latest/).
@@ -62,25 +62,11 @@ talk to either server; it is the only supported client library.
 
 ## Development
 
-RedBeat is available on [GitHub](https://github.com/sibson/redbeat)
+See [CONTRIBUTING.md](https://github.com/sibson/redbeat/blob/main/CONTRIBUTING.md).
 
-Once you have the source you can run the tests with make (recommended):
-
-```console
-make setup
-make test
-```
-
-Or using uv directly:
+To run a sample Beat instance from a checkout:
 
 ```console
-uv sync
-uv run python -m unittest discover tests
-```
-
-You can also quickly fire up a sample Beat instance with:
-
-```console
-celery beat --config exampleconf
+uv run celery --config exampleconf beat
 ```
 <!-- --8<-- [end:body] -->
