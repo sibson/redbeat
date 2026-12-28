@@ -48,6 +48,11 @@ connections. Defaults to the value of [`broker_use_ssl`][broker_use_ssl].
 With Sentinel, this turns TLS on for the Redis master only; the Sentinel servers
 have [their own option](#sentinel-support).
 
+!!! warning "Deprecated since 2.5.0"
+    The fallback to [`broker_use_ssl`][broker_use_ssl] is deprecated and will be
+    removed in the first RedBeat release after 2027-01-27; set
+    `redbeat_redis_use_ssl` explicitly.
+
 ## `redbeat_key_prefix`
 
 A prefix for all keys created by RedBeat, defaults to `'redbeat:'`.
@@ -59,6 +64,14 @@ Keys are the prefix joined directly to a name, so the defaults give
 Key used to ensure only a single beat instance runs at a time,
 defaults to `'<redbeat_key_prefix>:lock'`. A value that does not start
 with the prefix has it prepended.
+
+Set it to `False` to disable the lock. Do that only if something else already
+guarantees a single running beat, because two beats running at once can send
+the same task twice.
+
+!!! warning "Deprecated since 2.5.0"
+    `None` also disables the lock, but a later release will treat it as not set
+    and use the default lock. Set `False` instead.
 
 ## `redbeat_key_expiry_check`
 
@@ -188,11 +201,13 @@ username and `db` from the first one; a port defaults to `26379`. Settings
 in `REDBEAT_REDIS_OPTIONS` take precedence over the URL. `master_name` is
 accepted as a synonym for `service_name`.
 
-Until the first release after 2027-01-27 RedBeat will still fall back to `BROKER_URL` and
-`BROKER_TRANSPORT_OPTIONS` when the `REDBEAT_*` settings are not
+Until the first release after 2027-01-27 RedBeat will still fall back to `BROKER_URL`,
+`BROKER_TRANSPORT_OPTIONS` and `BROKER_USE_SSL` when the `REDBEAT_*` settings are not
 given, but that fallback is deprecated: `BROKER_TRANSPORT_OPTIONS`
 belongs to the broker and mixes in settings (`visibility_timeout`, ...)
-that have no meaning for RedBeat's redis connection.
+that have no meaning for RedBeat's redis connection. If you rely on
+`BROKER_USE_SSL`, set `REDBEAT_REDIS_USE_SSL` before then, or RedBeat will
+connect to the Redis master without TLS.
 
 ## Redis Cluster support
 

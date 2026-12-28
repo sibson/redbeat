@@ -261,30 +261,42 @@ class RedBeatConfig:
         self.statics_key = self.key_prefix + ':statics'
         self.redis_url = self.either_or('redbeat_redis_url', app.conf['BROKER_URL'])
         if not self.is_key_in_conf('redbeat_redis_url'):
-            # also log it: DeprecationWarning is silenced by default and beat
-            # usually runs as a daemon, so the warning alone would go unseen
-            message = (
+            self._warn_deprecated(
                 'RedBeat will stop falling back to broker_url in the first release '
                 'after 2027-01-27, set redbeat_redis_url explicitly'
             )
-            warnings.warn(message, DeprecationWarning, stacklevel=2)
-            logger.warning(message)
         self.redis_use_ssl = self.either_or('redbeat_redis_use_ssl', app.conf['BROKER_USE_SSL'])
+        if not self.is_key_in_conf('redbeat_redis_use_ssl') and self.redis_use_ssl:
+            self._warn_deprecated(
+                'RedBeat will stop falling back to broker_use_ssl in the first release '
+                'after 2027-01-27, set redbeat_redis_use_ssl explicitly'
+            )
         self.redbeat_redis_options = self.either_or(
             'redbeat_redis_options', app.conf['BROKER_TRANSPORT_OPTIONS']
         )
         if not self.is_key_in_conf('redbeat_redis_options') and self.redbeat_redis_options:
-            message = (
+            self._warn_deprecated(
                 'RedBeat will stop falling back to broker_transport_options in the first '
                 'release after 2027-01-27, set redbeat_redis_options explicitly'
             )
-            warnings.warn(message, DeprecationWarning, stacklevel=2)
-            logger.warning(message)
-        self.lock_key = self.either_or('redbeat_lock_key', self.key_prefix + ':lock')
+        default = self.key_prefix + ':lock'
+        uppercase_value = self.app.conf.get('REDBEAT_LOCK_KEY', default)
+        self.lock_key = self.app.conf.get('redbeat_lock_key', uppercase_value)
+        if self.lock_key is None:
+            self._warn_deprecated(
+                'Disabling the lock with redbeat_lock_key = None is deprecated, a later '
+                'release will use the default lock instead; set redbeat_lock_key = False'
+            )
         if self.lock_key and not self.lock_key.startswith(self.key_prefix):
             self.lock_key = self.key_prefix + self.lock_key
         self.lock_timeout = self.either_or('redbeat_lock_timeout', None)
         self.key_expiry_check = self._key_expiry_check_mode()
+
+    def _warn_deprecated(self, message):
+        # also log it: DeprecationWarning is silenced by default and beat
+        # usually runs as a daemon, so the warning alone would go unseen
+        warnings.warn(message, DeprecationWarning, stacklevel=3)
+        logger.warning(message)
 
     def _key_expiry_check_mode(self):
         configured = self.either_or('redbeat_key_expiry_check', DEFAULT_KEY_EXPIRY_CHECK)
@@ -324,18 +336,11 @@ class RedBeatConfig:
                 'configuration %s (use %s instead).' % (name, name.lower()),
                 UserWarning,
             )
-        if self.is_key_in_conf(name):
-            return self.app.conf.first(name, name.upper())
-        else:
-            return self.app.conf.first(name, name.upper()) or default
+        value = self.app.conf.first(name, name.upper())
+        return default if value is None else value
 
     def is_key_in_conf(self, name):
-        names = {name.upper()}
-        namespace = getattr(self.app, 'namespace', None)
-        if namespace:
-            # config_from_object(namespace=...) keeps the prefixed names in app.conf.keys()
-            names.add(f'{namespace}_{name}'.upper())
-        return any(key.upper() in names for key in self.app.conf.keys())
+        return self.either_or(name) is not None
 
 
 class RedBeatSchedulerEntry(ScheduleEntry):
