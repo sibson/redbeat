@@ -129,6 +129,17 @@ class test_BrokerFallbackDeprecation(AppCase):
         )
         self.assertEqual(messages, [])
 
+    def test_warns_only_when_inheriting_broker_use_ssl(self):
+        for config, warns in (
+            ({'broker_use_ssl': True}, True),
+            ({'broker_use_ssl': True, 'redbeat_redis_use_ssl': None}, True),
+            ({'broker_use_ssl': True, 'redbeat_redis_use_ssl': False}, False),
+            ({'broker_use_ssl': False}, False),
+        ):
+            with self.subTest(config):
+                messages = self.deprecation_messages(config)
+                self.assertEqual(any('redbeat_redis_use_ssl' in m for m in messages), warns)
+
     def test_no_options_warning_when_broker_options_empty(self):
         messages = self.deprecation_messages({'redbeat_redis_url': 'redis://'})
         self.assertFalse(any('redbeat_redis_options' in m for m in messages))

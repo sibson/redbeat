@@ -48,6 +48,11 @@ connections. Defaults to the value of [`broker_use_ssl`][broker_use_ssl].
 With Sentinel, this turns TLS on for the Redis master only; the Sentinel servers
 have [their own option](#sentinel-support).
 
+!!! warning "Deprecated since 2.5.0"
+    The fallback to [`broker_use_ssl`][broker_use_ssl] is deprecated and will be
+    removed in the first RedBeat release after 2027-01-27; set
+    `redbeat_redis_use_ssl` explicitly.
+
 ## `redbeat_key_prefix`
 
 A prefix for all keys created by RedBeat, defaults to `'redbeat:'`.

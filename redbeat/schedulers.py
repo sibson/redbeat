@@ -266,6 +266,11 @@ class RedBeatConfig:
                 'after 2027-01-27, set redbeat_redis_url explicitly'
             )
         self.redis_use_ssl = self.either_or('redbeat_redis_use_ssl', app.conf['BROKER_USE_SSL'])
+        if not self.is_key_in_conf('redbeat_redis_use_ssl') and self.redis_use_ssl:
+            self._warn_deprecated(
+                'RedBeat will stop falling back to broker_use_ssl in the first release '
+                'after 2027-01-27, set redbeat_redis_use_ssl explicitly'
+            )
         self.redbeat_redis_options = self.either_or(
             'redbeat_redis_options', app.conf['BROKER_TRANSPORT_OPTIONS']
         )

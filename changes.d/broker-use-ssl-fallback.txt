@@ -1,0 +1,3 @@
+deprecation, the fallback to `broker_use_ssl` will be removed in the first
+release after 2027-01-27; set `redbeat_redis_use_ssl` explicitly to keep TLS
+settings, #322
