@@ -43,5 +43,23 @@ git commit -m "Start $(uv version --no-sync --short)" pyproject.toml uv.lock
 
 git push -u origin "$branch"
 gh pr create --base main --head "$branch" --title "Release $version" \
-	--body "After this merges, run \`make release-tag\` to publish $version."
+	--body "\`make release\` tags and publishes $version once this merges. If it was interrupted, run \`make release-tag\`."
 gh pr merge --auto --merge "$branch"
+
+echo "waiting for CI to pass and the pull request to merge"
+state=
+while [ "$state" != MERGED ]; do
+	sleep 15
+	# A failed query is retried, so a dropped connection does not end the wait.
+	state=$(gh pr view "$branch" --json state,statusCheckRollup --jq '
+		if .state == "OPEN" and any(.statusCheckRollup[]; .conclusion // "" | test("FAILURE|TIMED_OUT|CANCELLED"))
+		then "FAILED" else .state end') || state=
+	case $state in
+	FAILED) die "a check failed on $branch; once the pull request has merged, run make release-tag" ;;
+	CLOSED) die "the pull request was closed without merging; $version is not released" ;;
+	esac
+done
+
+scripts/release-tag.sh
+git switch main
+git merge --ff-only origin/main

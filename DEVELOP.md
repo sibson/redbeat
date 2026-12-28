@@ -31,9 +31,10 @@ From an up-to-date, clean `main`:
    version in `pyproject.toml` and folds `changes.d/` into `CHANGES.txt`
    (preview with `make release-preview`); the second moves on to the next
    `.dev0`. The pull request lands as a merge commit once CI passes. Do not
-   squash it: the first commit is the one that gets tagged.
-1. `make release-tag` after that merge. It tags the release commit, and the
-   tag makes `publish.yml` upload to PyPI and create the GitHub release.
+   squash it: the first commit is the one that gets tagged. The command waits
+   for the merge, then tags that commit, and the tag makes `publish.yml` upload
+   to PyPI and create the GitHub release. If the wait is interrupted or a check
+   fails, run `make release-tag` once the pull request has merged.
 1. Rename the `Next release` milestone to the version, close it, and create a
    new `Next release`.
 
