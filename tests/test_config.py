@@ -3,7 +3,7 @@ from unittest import mock
 
 from celery.contrib.testing.app import TestApp
 
-from redbeat.schedulers import RedBeatConfig
+from redbeat.schedulers import RedBeatConfig, get_redis
 from tests.basecase import AppCase
 
 
@@ -126,3 +126,43 @@ class test_BrokerFallbackDeprecation(AppCase):
         self.assertEqual(conf.redis_url, 'redis://redbeat/1')
         self.assertEqual(conf.redbeat_redis_options, {'socket_timeout': 1})
         self.assertFalse(conf.is_key_in_conf('redbeat_lock_key'))
+
+
+class test_SettingsOfNone(AppCase):
+    def setup(self):
+        class Settings:
+            CELERY_BROKER_URL = 'redis://broker/0'
+            CELERY_BROKER_TRANSPORT_OPTIONS = {'visibility_timeout': 3600}
+            CELERY_BROKER_USE_SSL = {'ssl_ca_certs': 'ca.pem'}
+            CELERY_REDBEAT_REDIS_URL = None
+            CELERY_REDBEAT_REDIS_OPTIONS = None
+            CELERY_REDBEAT_REDIS_USE_SSL = None
+            CELERY_REDBEAT_KEY_PREFIX = None
+            CELERY_REDBEAT_LOCK_KEY = None
+
+        self.app = TestApp()
+        self.app.config_from_object(Settings, namespace='CELERY')
+
+    def test_none_falls_back_like_an_unset_setting(self):
+        conf = RedBeatConfig(self.app)
+
+        self.assertEqual(conf.redis_url, 'redis://broker/0')
+        self.assertEqual(conf.redbeat_redis_options, {'visibility_timeout': 3600})
+        self.assertEqual(conf.redis_use_ssl, {'ssl_ca_certs': 'ca.pem'})
+        self.assertEqual(conf.key_prefix, 'redbeat:')
+
+    def test_none_disables_the_lock(self):
+        self.assertIsNone(RedBeatConfig(self.app).lock_key)
+
+    def test_none_warns_about_the_broker_fallback(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            RedBeatConfig(self.app)
+
+        messages = [str(w.message) for w in caught if issubclass(w.category, DeprecationWarning)]
+        self.assertTrue(any('redbeat_redis_url' in m for m in messages))
+        self.assertTrue(any('redbeat_redis_options' in m for m in messages))
+
+    def test_inherited_broker_options_are_not_forwarded(self):
+        client = get_redis(self.app)
+        self.assertNotIn('visibility_timeout', client.connection_pool.connection_kwargs)

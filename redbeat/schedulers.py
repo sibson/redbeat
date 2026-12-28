@@ -324,10 +324,8 @@ class RedBeatConfig:
                 'configuration %s (use %s instead).' % (name, name.lower()),
                 UserWarning,
             )
-        if self.is_key_in_conf(name):
-            return self.app.conf.first(name, name.upper())
-        else:
-            return self.app.conf.first(name, name.upper()) or default
+        value = self.app.conf.first(name, name.upper())
+        return value if self.is_key_in_conf(name) else value or default
 
     def is_key_in_conf(self, name):
         names = {name.upper()}
@@ -335,7 +333,9 @@ class RedBeatConfig:
         if namespace:
             # config_from_object(namespace=...) keeps the prefixed names in app.conf.keys()
             names.add(f'{namespace}_{name}'.upper())
-        return any(key.upper() in names for key in self.app.conf.keys())
+        if not any(key.upper() in names for key in self.app.conf.keys()):
+            return False
+        return name == 'redbeat_lock_key' or self.app.conf.first(name, name.upper()) is not None
 
 
 class RedBeatSchedulerEntry(ScheduleEntry):

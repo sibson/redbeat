@@ -1,0 +1,3 @@
+bugfix, a RedBeat setting of `None` counts as not set, so `redbeat_redis_url =
+None` falls back to `broker_url`; `redbeat_lock_key = None` still disables the
+lock
