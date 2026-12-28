@@ -1,3 +1,0 @@
-feature, each tick loads all due entries in one round trip instead of one per
-entry. `RedBeatSchedulerEntry.from_hash()` builds an entry from the two hash
-fields once they are read
