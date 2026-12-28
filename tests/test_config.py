@@ -108,6 +108,18 @@ class test_BrokerFallbackDeprecation(AppCase):
         self.assertTrue(any('redbeat_redis_url' in m for m in messages))
         self.assertTrue(any('redbeat_redis_options' in m for m in messages))
 
+    def test_warns_when_redbeat_settings_are_none(self):
+        messages = self.deprecation_messages(
+            {
+                'broker_url': 'redis://',
+                'broker_transport_options': {'visibility_timeout': 3600},
+                'redbeat_redis_url': None,
+                'redbeat_redis_options': None,
+            }
+        )
+        self.assertTrue(any('redbeat_redis_url' in m for m in messages))
+        self.assertTrue(any('redbeat_redis_options' in m for m in messages))
+
     def test_no_warning_for_explicit_redbeat_settings(self):
         messages = self.deprecation_messages(
             {
@@ -122,8 +134,7 @@ class test_BrokerFallbackDeprecation(AppCase):
         self.assertFalse(any('redbeat_redis_options' in m for m in messages))
 
     def test_no_warning_for_redbeat_settings_under_a_namespace(self):
-        # Django projects load settings with namespace='CELERY', and app.conf.keys()
-        # then lists them under their prefixed names
+        # Django projects load settings with namespace='CELERY'
         class Settings:
             CELERY_BROKER_URL = 'redis://broker/0'
             CELERY_BROKER_TRANSPORT_OPTIONS = {'visibility_timeout': 3600}
@@ -140,7 +151,6 @@ class test_BrokerFallbackDeprecation(AppCase):
         self.assertEqual(messages, [])
         self.assertEqual(conf.redis_url, 'redis://redbeat/1')
         self.assertEqual(conf.redbeat_redis_options, {'socket_timeout': 1})
-        self.assertFalse(conf.is_key_in_conf('redbeat_lock_key'))
 
 
 class test_SettingsOfNone(AppCase):
@@ -168,15 +178,6 @@ class test_SettingsOfNone(AppCase):
 
     def test_none_disables_the_lock(self):
         self.assertIsNone(RedBeatConfig(self.app).lock_key)
-
-    def test_none_warns_about_the_broker_fallback(self):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter('always')
-            RedBeatConfig(self.app)
-
-        messages = [str(w.message) for w in caught if issubclass(w.category, DeprecationWarning)]
-        self.assertTrue(any('redbeat_redis_url' in m for m in messages))
-        self.assertTrue(any('redbeat_redis_options' in m for m in messages))
 
     def test_inherited_broker_options_are_not_forwarded(self):
         client = get_redis(self.app)

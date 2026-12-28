@@ -261,39 +261,37 @@ class RedBeatConfig:
         self.statics_key = self.key_prefix + ':statics'
         self.redis_url = self.either_or('redbeat_redis_url', app.conf['BROKER_URL'])
         if not self.is_key_in_conf('redbeat_redis_url'):
-            # also log it: DeprecationWarning is silenced by default and beat
-            # usually runs as a daemon, so the warning alone would go unseen
-            message = (
+            self._warn_deprecated(
                 'RedBeat will stop falling back to broker_url in the first release '
                 'after 2027-01-27, set redbeat_redis_url explicitly'
             )
-            warnings.warn(message, DeprecationWarning, stacklevel=2)
-            logger.warning(message)
         self.redis_use_ssl = self.either_or('redbeat_redis_use_ssl', app.conf['BROKER_USE_SSL'])
         self.redbeat_redis_options = self.either_or(
             'redbeat_redis_options', app.conf['BROKER_TRANSPORT_OPTIONS']
         )
         if not self.is_key_in_conf('redbeat_redis_options') and self.redbeat_redis_options:
-            message = (
+            self._warn_deprecated(
                 'RedBeat will stop falling back to broker_transport_options in the first '
                 'release after 2027-01-27, set redbeat_redis_options explicitly'
             )
-            warnings.warn(message, DeprecationWarning, stacklevel=2)
-            logger.warning(message)
-        default_key = self.key_prefix + ':lock'
-        uppercase_key = self.app.conf.get('REDBEAT_LOCK_KEY', default_key)
-        self.lock_key = self.app.conf.get('redbeat_lock_key', uppercase_key)
+        default = self.key_prefix + ':lock'
+        uppercase_value = self.app.conf.get('REDBEAT_LOCK_KEY', default)
+        self.lock_key = self.app.conf.get('redbeat_lock_key', uppercase_value)
         if self.lock_key is None:
-            message = (
+            self._warn_deprecated(
                 'Disabling the lock with redbeat_lock_key = None is deprecated, a later '
                 'release will use the default lock instead; set redbeat_lock_key = False'
             )
-            warnings.warn(message, DeprecationWarning, stacklevel=2)
-            logger.warning(message)
         if self.lock_key and not self.lock_key.startswith(self.key_prefix):
             self.lock_key = self.key_prefix + self.lock_key
         self.lock_timeout = self.either_or('redbeat_lock_timeout', None)
         self.key_expiry_check = self._key_expiry_check_mode()
+
+    def _warn_deprecated(self, message):
+        # also log it: DeprecationWarning is silenced by default and beat
+        # usually runs as a daemon, so the warning alone would go unseen
+        warnings.warn(message, DeprecationWarning, stacklevel=3)
+        logger.warning(message)
 
     def _key_expiry_check_mode(self):
         configured = self.either_or('redbeat_key_expiry_check', DEFAULT_KEY_EXPIRY_CHECK)
