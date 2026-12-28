@@ -44,10 +44,10 @@ definition and metadata.
   recorded there, so entries saved through the API survive restarts unless
   they share a `beat_schedule` name.
 - **Config and connections are cached on the app** (`app.redbeat_conf`,
-  `app.redbeat_redis`, `app.redbeat_sentinel`) and never invalidated; the
-  Sentinel branch of `get_redis()` builds its master client from the cached
-  `Sentinel`. Tests rely on assigning `app.redbeat_redis` directly
-  (`tests/basecase.py`).
+  `app.redbeat_redis`, `app.redbeat_sentinel`) and never invalidated. That
+  holds for Sentinel too: the client's pool asks Sentinel for the master on
+  every reconnect, which is how it follows a failover. Tests rely on assigning
+  `app.redbeat_redis` directly (`tests/basecase.py`).
 
 ## Redis data model
 
@@ -112,10 +112,8 @@ Constructing a scheduler never writes `beat_schedule`: `__init__` forces
 it holds the lock. So the startup checks abort before anything is written,
 and a standby leaves the active beat's entries alone until it takes over.
 
-Celery swallows any `Exception` a `beat_init` receiver raises, so a failed
-install logs an error and raises `SystemExit(1)`, which stops beat before its
-first tick. `close()` does not run on that path, so the receiver releases the
-lock itself.
+A failed install stops beat before its first tick, the same way a failed
+acquire does ([Lock](#lock)); `close()` then releases the lock.
 
 When `result_expires` is set and the result backend cannot expire results
 itself, Celery adds a `celery.backend_cleanup` entry through a separate call
@@ -191,8 +189,10 @@ sequenceDiagram
     Note over A: exits 1 through the lost-lock path in Tick
 ```
 
-Celery logs and swallows exceptions raised by `beat_init` receivers, so
-`scheduler.lock` can still be `None` when ticking starts.
+Celery logs and swallows exceptions raised by `beat_init` receivers, which
+would leave beat ticking with no lock. So when the acquire fails, at startup or
+while a standby is waiting, `acquire_distributed_beat_lock` logs one error, sets
+`exit_code` and calls `Service.stop()`: beat never ticks, and `close()` exits 1.
 
 ## Connections
 

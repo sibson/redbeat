@@ -1,3 +1,2 @@
-doc, explain that beat only honours a task's decorator queue when the
-task is registered in the beat process, and how to route entries with
-imports, task_routes or entry options, fixes #159
+doc, explain how to route tasks that are not registered in the beat
+process, fixes #159

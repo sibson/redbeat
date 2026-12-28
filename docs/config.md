@@ -42,8 +42,16 @@ own retries. If `retry_period` is not set, RedBeat adds no retries.
 
 ## `redbeat_redis_use_ssl`
 
-A dict of additional SSL options for `rediss://` and Sentinel connections,
-defaults to the value of [`broker_use_ssl`][broker_use_ssl].
+`True`, or a dict of additional SSL options, for `rediss://` and Sentinel
+connections. Defaults to the value of [`broker_use_ssl`][broker_use_ssl].
+
+With Sentinel, this turns TLS on for the Redis master only; the Sentinel servers
+have [their own option](#sentinel-support).
+
+!!! warning "Deprecated since 2.5.0"
+    The fallback to [`broker_use_ssl`][broker_use_ssl] is deprecated and will be
+    removed in the first RedBeat release after 2027-01-27; set
+    `redbeat_redis_use_ssl` explicitly.
 
 ## `redbeat_key_prefix`
 
@@ -56,6 +64,14 @@ Keys are the prefix joined directly to a name, so the defaults give
 Key used to ensure only a single beat instance runs at a time,
 defaults to `'<redbeat_key_prefix>:lock'`. A value that does not start
 with the prefix has it prepended.
+
+Set it to `False` to disable the lock. Do that only if something else already
+guarantees a single running beat, because two beats running at once can send
+the same task twice.
+
+!!! warning "Deprecated since 2.5.0"
+    `None` also disables the lock, but a later release will treat it as not set
+    and use the default lock. Set `False` instead.
 
 ## `redbeat_key_expiry_check`
 
@@ -147,15 +163,24 @@ REDBEAT_REDIS_OPTIONS = {
 Some notes about the configuration:
 
 - note the use of `redis-sentinel` schema within the URL.
-- hostname and port are ignored within a `redis-sentinel` URL. Sentinel
-  uses the `sentinels` setting to create a `Sentinel()` instead of
-  the configuration URL.
+- the `sentinels` setting is used to create a `Sentinel()` and, when it is
+  given, everything in the URL but the scheme is ignored.
 - `db` is optional and defaults to `0`.
 - `sentinel_kwargs` is optional and is passed to `redis.Sentinel()`.
   For example, if sentinel has set a password, `sentinel_kwargs` can be
   set to `{'password': 'sentinel_password'}`
+- connections to the Sentinel servers use TLS only if `sentinel_kwargs` has
+  `'ssl': True`. Otherwise the password in `sentinel_kwargs` is sent in clear
+  text, even when `redbeat_redis_use_ssl` is set.
 - `username`, `password`, `socket_timeout` and `credential_provider` are passed
   to the connection. Other redis-py options are ignored.
+- `socket_timeout` defaults to redis-py's own default: 5 seconds from redis-py
+  8.0, none before that. Set it on older versions, where RedBeat logs a
+  warning if it is missing; `None` means no timeout and silences the warning.
+  Without a timeout, a master that stops answering but leaves its connections
+  open blocks beat for good, even after Sentinel has promoted another one. Set
+  `retry_period` as well, so that beat retries after a timeout instead of
+  failing.
 
 RedBeat also accepts celery's native sentinel URL, so the broker settings
 can be reused as they are:
@@ -169,17 +194,20 @@ REDBEAT_REDIS_OPTIONS = {
 }
 ```
 
-With a `sentinel://` (or `redis+sentinel://`) URL and no `sentinels`
-setting, the sentinel hosts come from the `;`-separated URLs, and the
-password, username and `db` from the first one; a port defaults to
-`26379`. Settings in `REDBEAT_REDIS_OPTIONS` take precedence over the
-URL. `master_name` is accepted as a synonym for `service_name`.
+Without a `sentinels` setting, whichever of the `sentinel://`,
+`redis+sentinel://` and `redis-sentinel://` schemes the URL uses, the
+sentinel hosts come from the `;`-separated URLs, and the password,
+username and `db` from the first one; a port defaults to `26379`. Settings
+in `REDBEAT_REDIS_OPTIONS` take precedence over the URL. `master_name` is
+accepted as a synonym for `service_name`.
 
-Until the first release after 2027-01-27 RedBeat will still fall back to `BROKER_URL` and
-`BROKER_TRANSPORT_OPTIONS` when the `REDBEAT_*` settings are not
+Until the first release after 2027-01-27 RedBeat will still fall back to `BROKER_URL`,
+`BROKER_TRANSPORT_OPTIONS` and `BROKER_USE_SSL` when the `REDBEAT_*` settings are not
 given, but that fallback is deprecated: `BROKER_TRANSPORT_OPTIONS`
 belongs to the broker and mixes in settings (`visibility_timeout`, ...)
-that have no meaning for RedBeat's redis connection.
+that have no meaning for RedBeat's redis connection. If you rely on
+`BROKER_USE_SSL`, set `REDBEAT_REDIS_USE_SSL` before then, or RedBeat will
+connect to the Redis master without TLS.
 
 ## Redis Cluster support
 
@@ -203,6 +231,15 @@ Some notes about the configuration:
 - hostname and port are ignored within the actual URL. Redis Cluster
   uses the `startup_nodes` option, and the remaining options are sent
   as keyword arguments to `RedisCluster()`.
+- to keep the URL as given, for example a `rediss://` configuration
+  endpoint, set `'cluster': True` in `REDBEAT_REDIS_OPTIONS` instead.
+  RedBeat then connects with `RedisCluster.from_url()`.
+- a cluster needs one of these two forms. Managed services that run in
+  cluster mode, such as Amazon MemoryDB or ElastiCache with cluster mode
+  enabled, count as a cluster even behind a single endpoint. With a plain
+  `redis://` or `rediss://` URL, saving an entry fails with
+  `Keys in request don't hash to the same slot` (`CROSSSLOT`) or a
+  `MovedError`.
 
 ## Redis requirements
 
