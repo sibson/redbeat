@@ -3,7 +3,7 @@ import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta
 from unittest import mock
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import DEFAULT, MagicMock, Mock, patch
 
 import pytz
 from celery.beat import DEFAULT_MAX_INTERVAL, Service
@@ -163,17 +163,33 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
     def test_missing_hash_for_zset_member_logs_error_and_is_removed(self):
         # simulate Redis evicting the hash while the zset member survives
         due = self.create_entry(name='due', s=due_now).save()
+        kept = self.create_entry(name='kept', s=due_now).save()
         conf = ensure_conf(self.app)
         get_redis(self.app).delete(due.key)
 
         with self.assertLogs('celery.beat', level='ERROR') as cm:
             schedule = self.s.schedule
 
-        self.assertNotIn(due.name, schedule)
+        self.assertEqual(list(schedule), [kept.name])
         self.assertTrue(any('Failed to load' in message for message in cm.output))
 
         remaining = get_redis(self.app).zrange(conf.schedule_key, 0, -1)
-        self.assertNotIn(due.key, remaining)
+        self.assertEqual(remaining, [kept.key])
+
+    def test_entry_saved_again_during_the_load_is_kept(self):
+        self.create_entry(name='a', s=due_now).save()
+        b = self.create_entry(name='b', s=due_now).save()
+        get_redis(self.app).delete(b.key)
+
+        def save_b(*args, **kwargs):
+            b.save()
+            return DEFAULT
+
+        from_hash = RedBeatSchedulerEntry.from_hash
+        with patch.object(RedBeatSchedulerEntry, 'from_hash', wraps=from_hash, side_effect=save_b):
+            schedule = self.s.schedule
+
+        self.assertEqual(sorted(schedule), ['a', 'b'])
 
     def test_entry_is_loadable_by_generated_key(self):
         entry = self.create_entry(name='findme', s=due_now).save()

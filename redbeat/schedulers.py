@@ -416,13 +416,13 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             pipe.hget(key, 'meta')
             definition, meta = pipe.execute()
 
-        return cls.from_hash(key, definition, meta, app=app)
-
-    @classmethod
-    def from_hash(cls, key, definition, meta, app=None):
         if not definition:
             raise KeyError(key)
 
+        return cls.from_hash(definition, meta, app=app)
+
+    @classmethod
+    def from_hash(cls, definition, meta, app=None):
         definition = cls.decode_definition(definition)
         meta = cls.decode_meta(meta)
         definition.update(meta)
@@ -646,7 +646,11 @@ class RedBeatScheduler(Scheduler):
         d = {}
         for key, (definition, meta) in zip(keys, hashes):
             try:
-                entry = self.Entry.from_hash(key, definition, meta, app=self.app)
+                if definition:
+                    entry = self.Entry.from_hash(definition, meta, app=self.app)
+                else:
+                    # it may have been saved again since the pipeline ran
+                    entry = self.Entry.from_key(key, app=self.app)
             except KeyError:
                 logger.error(
                     'beat: Failed to load %s, removing; its hash is gone, which usually '
