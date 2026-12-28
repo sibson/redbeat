@@ -47,11 +47,12 @@ If using the embedded beat in a worker process (like in development), specify th
 celery -A <celery_app_file_path>.<celery_app_instance_name> worker --beat --scheduler redbeat.RedBeatScheduler
 ```
 
-RedBeat uses a distributed lock to prevent multiple instances running.
-To disable this feature, set:
+RedBeat uses a distributed lock to prevent multiple instances running at once,
+which would send tasks more than once. Disable it only if something else already
+guarantees a single running beat:
 
 ```python
-redbeat_lock_key = None
+redbeat_lock_key = False
 ```
 
 More details available on [Read the Docs](https://redbeat.readthedocs.io/en/latest/)

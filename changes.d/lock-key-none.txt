@@ -1,0 +1,2 @@
+deprecation, `redbeat_lock_key = None` still disables the lock, but a later
+release will use the default lock instead; set `redbeat_lock_key = False`

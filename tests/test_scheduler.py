@@ -918,9 +918,9 @@ class test_RedBeatLockTimeoutAgainstLoop(RedBeatCase):
                     RedBeatScheduler(app=self.app, lock_timeout=timeout)
 
     def test_starts_when_the_lock_is_disabled(self):
-        self.app.conf.redbeat_lock_key = None
+        self.app.conf.redbeat_lock_key = False
         scheduler = RedBeatScheduler(app=self.app, lock_timeout=20)
-        self.assertIsNone(scheduler.lock_key)
+        self.assertIs(scheduler.lock_key, False)
 
     def test_info_reports_margin(self):
         scheduler = RedBeatScheduler(app=self.app, lock_timeout=45)

@@ -32,10 +32,25 @@ class test_RedBeatConfig(AppCase):
         self.conf = RedBeatConfig(self.app)
         self.assertEqual(self.conf.key_prefix, 'test-prefix:')
 
-    def test_lock_key_might_be_set_to_none(self):
-        self.app.conf.redbeat_lock_key = None
-        self.conf = RedBeatConfig(self.app)
-        self.assertEqual(self.conf.lock_key, None)
+    def test_lock_key_of_false_disables_the_lock(self):
+        self.app.conf.redbeat_lock_key = False
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            self.conf = RedBeatConfig(self.app)
+
+        self.assertIs(self.conf.lock_key, False)
+        self.assertFalse(any('redbeat_lock_key' in str(w.message) for w in caught))
+
+    def test_lock_key_of_none_disables_the_lock_but_is_deprecated(self):
+        for name in ('redbeat_lock_key', 'REDBEAT_LOCK_KEY'):
+            with self.subTest(name):
+                app = TestApp(config={name: None})
+                with self.assertLogs('celery.beat', 'WARNING') as logs:
+                    with self.assertWarnsRegex(DeprecationWarning, 'redbeat_lock_key = False'):
+                        conf = RedBeatConfig(app)
+
+                self.assertIsNone(conf.lock_key)
+                self.assertIn('redbeat_lock_key = False', '\n'.join(logs.output))
 
     def test_lock_key_override(self):
         self.app.conf.redbeat_lock_key = ":custom"

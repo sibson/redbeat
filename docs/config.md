@@ -60,6 +60,14 @@ Key used to ensure only a single beat instance runs at a time,
 defaults to `'<redbeat_key_prefix>:lock'`. A value that does not start
 with the prefix has it prepended.
 
+Set it to `False` to disable the lock. Do that only if something else already
+guarantees a single running beat, because two beats running at once can send
+the same task twice.
+
+!!! warning "Deprecated since 2.5.0"
+    `None` also disables the lock, but a later release will treat it as not set
+    and use the default lock. Set `False` instead.
+
 ## `redbeat_key_expiry_check`
 
 What RedBeat does at startup when it finds Redis configured to evict its

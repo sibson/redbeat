@@ -280,7 +280,16 @@ class RedBeatConfig:
             )
             warnings.warn(message, DeprecationWarning, stacklevel=2)
             logger.warning(message)
-        self.lock_key = self.either_or('redbeat_lock_key', self.key_prefix + ':lock')
+        default_key = self.key_prefix + ':lock'
+        uppercase_key = self.app.conf.get('REDBEAT_LOCK_KEY', default_key)
+        self.lock_key = self.app.conf.get('redbeat_lock_key', uppercase_key)
+        if self.lock_key is None:
+            message = (
+                'Disabling the lock with redbeat_lock_key = None is deprecated, a later '
+                'release will use the default lock instead; set redbeat_lock_key = False'
+            )
+            warnings.warn(message, DeprecationWarning, stacklevel=2)
+            logger.warning(message)
         if self.lock_key and not self.lock_key.startswith(self.key_prefix):
             self.lock_key = self.key_prefix + self.lock_key
         self.lock_timeout = self.either_or('redbeat_lock_timeout', None)
@@ -325,17 +334,10 @@ class RedBeatConfig:
                 UserWarning,
             )
         value = self.app.conf.first(name, name.upper())
-        return value if self.is_key_in_conf(name) else value or default
+        return default if value is None else value
 
     def is_key_in_conf(self, name):
-        names = {name.upper()}
-        namespace = getattr(self.app, 'namespace', None)
-        if namespace:
-            # config_from_object(namespace=...) keeps the prefixed names in app.conf.keys()
-            names.add(f'{namespace}_{name}'.upper())
-        if not any(key.upper() in names for key in self.app.conf.keys()):
-            return False
-        return name == 'redbeat_lock_key' or self.app.conf.first(name, name.upper()) is not None
+        return self.either_or(name) is not None
 
 
 class RedBeatSchedulerEntry(ScheduleEntry):
