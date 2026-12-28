@@ -201,11 +201,13 @@ username and `db` from the first one; a port defaults to `26379`. Settings
 in `REDBEAT_REDIS_OPTIONS` take precedence over the URL. `master_name` is
 accepted as a synonym for `service_name`.
 
-Until the first release after 2027-01-27 RedBeat will still fall back to `BROKER_URL` and
-`BROKER_TRANSPORT_OPTIONS` when the `REDBEAT_*` settings are not
+Until the first release after 2027-01-27 RedBeat will still fall back to `BROKER_URL`,
+`BROKER_TRANSPORT_OPTIONS` and `BROKER_USE_SSL` when the `REDBEAT_*` settings are not
 given, but that fallback is deprecated: `BROKER_TRANSPORT_OPTIONS`
 belongs to the broker and mixes in settings (`visibility_timeout`, ...)
-that have no meaning for RedBeat's redis connection.
+that have no meaning for RedBeat's redis connection. If you rely on
+`BROKER_USE_SSL`, set `REDBEAT_REDIS_USE_SSL` before then, or RedBeat will
+connect to the Redis master without TLS.
 
 ## Redis Cluster support
 
