@@ -1,0 +1,3 @@
+feature, `redbeat_redis_url` accepts celery's sentinel URLs, such as
+`sentinel://h1:26379;sentinel://h2:26379`, with `master_name` in
+`redbeat_redis_options`, fixes #199

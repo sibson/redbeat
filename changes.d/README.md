@@ -5,14 +5,18 @@ editing `CHANGES.txt`. Separate files never conflict, so PRs can merge in any
 order.
 
 Name the file after the issue it fixes, `NNN.txt`, or a short slug when there
-is no issue. Write the entry as it should read in the release notes, in the
-same form `CHANGES.txt` uses:
+is no issue. Give one user-visible fact, in the form `CHANGES.txt` uses: what
+is different for the user now, and what they must do, if anything.
 
-    bugfix, `due_at` adds the remaining time to `last_run_at` in UTC, so a
-    daily entry is no longer selected one hour late when the clocks go back,
-    fixes #349
+Use `breaking` only when a supported setup that works today stops working after
+the upgrade and the user has to change their code or settings. These are not
+breaking:
 
-Wrap lines however you like; indentation and a leading `- ` are added for
-you. `make changes-preview` shows the unreleased section with every fragment
-folded in. `make release` writes the fragments into `CHANGES.txt`, sorted by
-file name, and deletes them in the release commit.
+- `build`: raising the minimum Python, redis-py or Celery version. pip keeps
+  users on a release that fits.
+- `bugfix`: refusing a setting that was never safe to use.
+
+    bugfix, a daily entry no longer runs one hour late on the day the clocks go
+    back, fixes #349
+
+Wrap lines however you like. `make release-preview` shows the result.

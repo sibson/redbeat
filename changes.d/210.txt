@@ -1,0 +1,2 @@
+bugfix, an entry with an old `last_run_at` is no longer re-read from Redis
+on every tick until it runs, fixes #210

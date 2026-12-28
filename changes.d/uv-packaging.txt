@@ -1,0 +1,1 @@
+build, build the package with hatchling instead of setuptools and pbr

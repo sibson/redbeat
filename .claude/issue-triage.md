@@ -1,7 +1,7 @@
 # issue-triage: redbeat
 
-Project facts for the shared `issue-triage` skill, from the `agent-skills`
-plugin (sibson/agent-skills). The skill reads this file first. Edit the
+Project facts for the shared `issue-triage` skill, from the `sibson-skills`
+plugin (sibson/sibson-skills). The skill reads this file first. Edit the
 process in that repo; edit this file here.
 
 ## Repository
@@ -12,10 +12,11 @@ process in that repo; edit this file here.
 - Evals: `.claude/issue-triage-evals/` (fixtures in `fixtures/`). See its
   `README.md`.
 
-The backlog runs back to 2017. What makes it worth automating is that redbeat
-is unusually cheap to reproduce against: `tests/basecase.py` gives you a
-`RedBeatCase` backed by `fakeredis`, so confirming a scheduling bug takes a
-file and no infrastructure.
+## Release
+
+Blockers: issues and PRs in milestone `Next release`. Milestone `Later` means
+the maintainer decided it is not in the next release; no milestone means not
+decided. Put the reason on the issue or PR.
 
 ## Step 1: versions to pull out
 
@@ -29,12 +30,6 @@ Most of it lands in `redbeat/schedulers.py`; JSON round-tripping is
 ## Step 3: history
 
 Package directory `redbeat/`. Changelog: `CHANGES.txt` and `changes.d/*.txt`.
-
-```
-git log -S'<symbol>' --oneline -- redbeat/
-git log -L<start>,<end>:redbeat/schedulers.py
-grep -n '#<NNN>' CHANGES.txt changes.d/*.txt
-```
 
 Cite it by line when history is shallow: `CHANGES.txt:67`.
 
@@ -52,54 +47,20 @@ re-election; lock release on shutdown; entries disappearing from the schedule.
 `LockNotOwnedError` alone spans a documented design exit, a stale lock after
 restart, and a null lock after a dropped connection.
 
-Search wording: `due_at` finds #210; `due_at remaining_estimate` does not,
-because the 2021 report never used the second word.
-
-## Step 6: open PRs
-
-```
-search_pull_requests   repo:sibson/redbeat is:open <NNN>
-list_pull_requests     state=open              # under a dozen
-```
-
-A contributor who titled theirs `fix #285` or `Fix/due at calculation 307` is
-found by the number, not by the words in your symptom. Several of these PRs
-name their issue only in the title or a one-line body, and #286
-(`fix #284 fix #199`) addresses two issues at once. #287 re-acquires the lock
-inside `tick`, where `docs/design.rst:55` says a node that has lost the lock
-exits instead — the case for checking a PR against documented design.
+Search wording: older reports describe the behaviour, not the internals, so a
+bare `due_at` search reaches threads that `due_at remaining_estimate` misses.
 
 ## Step 7: design docs
 
-`docs/design.rst`. Beat exiting when it loses the lock, rather than
-re-acquiring, is the documented choice that catches people. Exiting on lock
-loss can be deliberate while dying with an unhandled traceback instead of a
-clean logged exit is still a defect, and "we chose not to re-acquire" invites
-the question of whether that choice holds for a single-beat deployment. A
-design note in `docs/design.rst` doesn't help someone reading the setting's
-reference entry in `docs/config.rst`.
+`docs/architecture.md` and the "High Availability" section of
+`docs/config.md`. Beat exits when it loses the lock rather than re-acquiring
+it; that is deliberate, so a PR that re-acquires inside `tick` contradicts the
+design.
 
 ## Repro harness
 
-The suite has conventions that differ from what you'd write by instinct.
-Getting them wrong produces a test that silently never runs.
-
-**stdlib `unittest`, not pytest.** Runner is `python -m unittest discover
-tests` (or `uv run python -m unittest discover tests`). Use `self.assertEqual`
-and friends, not bare `assert`.
-
-**Override `setup()`, not `setUp()`.** `AppCase.setUp` builds the celery test
-app and then calls `self.setup()`. Define `setUp` instead and you silently skip
-app construction; call `setup` without chaining `super().setup()` and you lose
-the fakeredis wiring.
-
-**Classes are named `test_Thing`** — lowercase `test_` prefix, an old celery
-convention (`test_RedBeatEntry`, `test_RedBeatScheduler_schedule`). A
-`TestThing` class won't be collected.
-
-**No registration, no Redis.** Drop the file in `tests/`, discovery finds it.
-`RedBeatCase` hands you `self.app` and a `fakeredis`-backed
-`self.app.redbeat_redis`, flushed per test.
+Conventions are in `AGENTS.md`. `RedBeatCase` hands you `self.app` and a
+`fakeredis`-backed `self.app.redbeat_redis`, new for each test.
 
 ### Shape
 
@@ -112,31 +73,28 @@ from celery.schedules import crontab
 from tests.basecase import RedBeatCase
 
 
-class test_Issue_307(RedBeatCase):
-    """due_at adds remaining_estimate to last_run_at instead of now.
+class test_Issue_NNN(RedBeatCase):
+    """<the defect, in one line>.
 
-    https://github.com/sibson/redbeat/issues/307
+    https://github.com/sibson/redbeat/issues/NNN
 
-    Expected: the next 06:00 UTC occurrence after now.
-    Actual:   last_run_at + (time from now until that occurrence).
+    Expected: <what should happen>.
+    Actual:   <what main does instead>.
 
     TRIAGE ARTIFACT -- this file is temporary. When the fix lands, move this
-    test into tests/test_entry.py::test_RedBeatEntry, drop the
-    expectedFailure marker, rename it for the behaviour it checks rather
-    than the issue number, and delete this file.
+    test into its topical file (table below), drop the expectedFailure
+    marker, rename it for the behaviour it checks rather than the issue
+    number, and delete this file.
     """
 
     @unittest.expectedFailure
-    def test_due_at_uses_now_not_last_run_at(self):
+    def test_<behaviour>(self):
         now = datetime(2026, 1, 21, 21, 32, tzinfo=timezone.utc)
         entry = self.create_entry(
             s=crontab(hour=6, minute=0, nowfun=lambda: now),
-            last_run_at=datetime(2026, 1, 21, 6, 0, tzinfo=timezone.utc),
         )
 
-        self.assertEqual(
-            entry.due_at, datetime(2026, 1, 22, 6, 0, tzinfo=timezone.utc)
-        )
+        self.assertEqual(<observed>, <expected>)
 ```
 
 `self.create_entry(name=, task=, s=, run_every=, **kwargs)` builds a
@@ -162,7 +120,7 @@ what the code does *on discovering* that state, you can test it.
 
 Genuinely out of reach — outcome B — is behaviour that depends on machinery
 fakeredis doesn't model: a live Redis, cluster key-slot routing, sentinel
-failover, connection loss and retry, a DST transition, a suspended host.
+failover, connection loss and retry, a suspended host.
 
 ### Where the test lives
 
@@ -181,21 +139,14 @@ usually means the test is aimed at something the suite doesn't cover yet.
 
 ### Known harness limits
 
-**The logger is `celery.beat`, not `redbeat`** (`redbeat/schedulers.py:27` —
-`get_logger('celery.beat')`). `assertLogs('redbeat')` fails with "no logs
-triggered". Use `assertLogs('celery.beat')`.
+**The logger is `celery.beat`, not `redbeat`**. `assertLogs('redbeat')` fails
+with "no logs triggered". Use `assertLogs('celery.beat')`.
 
 **Construct the scheduler with `lazy=True`** when your test depends on state
 you set up in Redis by hand. A non-lazy `RedBeatScheduler(app=...)` runs
 `setup_schedule()` during construction, which re-saves every static entry — so
 the orphaned or deleted entry you just arranged is quietly restored before your
 assertion runs.
-
-**Lua needs `fakeredis[lua]`.** Without it anything routed through `EVALSHA`
-fails with `ResponseError: unknown command 'evalsha'`, including
-`lock.extend()` and `lock.release()`. That is a missing dev dependency, not a
-fact about the bug. `pyproject.toml`'s `dev` group pins `fakeredis[lua]`, so
-`uv sync` picks it up.
 
 ### Commands
 
@@ -205,23 +156,11 @@ python -m unittest discover tests            # everything else still green
 make lint                                    # flake8 + black + isort
 ```
 
-Lint is enforced in CI: line length 100, single quotes
-(`skip-string-normalization`), isort `profile = hug`.
-
 ## Repro evidence beyond the unit test
 
-No first-party harness for a live Redis, cluster or sentinel exists here; an
-end-to-end repro means standing one up outside the repo, and its evidence goes
-in the issue thread per the decision table.
+`make integration` runs `tests/integration/` against a real Redis, Sentinel and
+Redis Cluster in Docker; see `DEVELOP.md`.
 
 ## Fix PRs
 
-`CHANGES.txt` entry under the `(unreleased)` heading:
-`- bugfix, <description>, fixes #NNN`.
-
-## Cases behind the rules
-
-- #270: "does this still occur with 2.3.2?" unanswered since early 2025, with
-  no label at all — the overdue check's second rule.
-- #285 is confirmed with an open PR; #307 is both confirmed and a duplicate of
-  #210 with an open PR — classification unchanged by a PR in review.
+Add a `changes.d/NNN.txt` fragment; see `changes.d/README.md`.

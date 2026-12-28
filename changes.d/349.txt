@@ -1,0 +1,2 @@
+bugfix, a daily entry no longer runs one hour late on the day the clocks go
+back, fixes #349

@@ -1,0 +1,1 @@
+doc, document how to list every stored entry, fixes #155

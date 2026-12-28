@@ -59,8 +59,8 @@ tox-*.xml
 .idea/
 .vscode/
 
-# Sphinx documentation
-docs/_build/
+# MkDocs output
+site/
 
 # PyBuilder
 target/

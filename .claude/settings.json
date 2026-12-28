@@ -3,11 +3,11 @@
     "sibson-skills": {
       "source": {
         "source": "github",
-        "repo": "sibson/agent-skills"
+        "repo": "sibson/sibson-skills"
       }
     }
   },
   "enabledPlugins": {
-    "agent-skills@sibson-skills": true
+    "sibson-skills@sibson-skills": true
   }
 }

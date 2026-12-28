@@ -1,0 +1,1 @@
+doc, state that RedBeat supports both Redis and Valkey servers, #301

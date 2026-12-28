@@ -1,0 +1,4 @@
+bugfix, with settings loaded under a namespace, as Django projects do with
+`config_from_object(..., namespace='CELERY')`, `redbeat_redis_options` reach
+the redis client and `redbeat_redis_url` no longer triggers a false deprecation
+warning, fixes #347
