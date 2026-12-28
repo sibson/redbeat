@@ -1,0 +1,6 @@
+breaking, Sentinel and `redis-cluster://` URLs require `redbeat_redis_use_ssl`;
+without it RedBeat raises `ImproperlyConfigured`. Set `True` to connect with TLS,
+or `False` if your Redis has none. `True`, or an inherited `broker_use_ssl`, is no
+longer ignored on these URLs, and covers the Redis master and the Sentinel servers;
+set `'ssl': False` in `sentinel_kwargs` if only the Sentinel servers have no TLS,
+#322

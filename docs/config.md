@@ -42,16 +42,36 @@ own retries. If `retry_period` is not set, RedBeat adds no retries.
 
 ## `redbeat_redis_use_ssl`
 
-`True`, or a dict of additional SSL options, for `rediss://` and Sentinel
-connections. Defaults to the value of [`broker_use_ssl`][broker_use_ssl].
+Whether to use TLS: `True`, `False`, or a dict of redis-py's SSL options, which also
+turns TLS on. Sentinel and `redis-cluster://` URLs do not say whether to use TLS, so they
+require this setting, and RedBeat raises `ImproperlyConfigured` without it.
 
-With Sentinel, this turns TLS on for the Redis master only; the Sentinel servers
-have [their own option](#sentinel-support).
+| URL | Not set | `True` or a dict | `False` |
+| --- | --- | --- | --- |
+| Sentinel URLs | Error | TLS, for the Redis master and the Sentinel servers | No TLS |
+| `redis-cluster://` | Error | TLS | No TLS |
+| `rediss://` | TLS | TLS | TLS |
+| `redis://` | No TLS | No TLS | No TLS |
+
+The server's certificate must be signed by a trusted CA. For a private CA, give a dict
+instead of `True`:
+
+```python
+redbeat_redis_url = 'rediss://redis.internal:6379/1'
+redbeat_redis_use_ssl = {'ssl_ca_certs': '/etc/ssl/redis-ca.pem'}
+```
+
+With `'cluster': True` in `redbeat_redis_options`, put the SSL options there instead.
+
+!!! note "Changed in 2.5.0"
+    Before 2.5.0, Sentinel and `redis-cluster://` URLs connected without TLS when this
+    was not set. `redis-cluster://` also ignored any value, and Sentinel ignored `True`.
 
 !!! warning "Deprecated since 2.5.0"
-    The fallback to [`broker_use_ssl`][broker_use_ssl] is deprecated and will be
-    removed in the first RedBeat release after 2027-01-27; set
-    `redbeat_redis_use_ssl` explicitly.
+    When this is not set, RedBeat uses the SSL options in
+    [`broker_use_ssl`][broker_use_ssl]. That fallback will be removed in the first
+    RedBeat release after 2027-01-27; set `redbeat_redis_use_ssl` explicitly.
+    `broker_use_ssl = False` counts as not set.
 
 ## `redbeat_key_prefix`
 
@@ -158,6 +178,7 @@ REDBEAT_REDIS_OPTIONS = {
     'sentinel_kwargs': {'password': 'sentinel_password'},
     'retry_period': 60,
 }
+REDBEAT_REDIS_USE_SSL = True
 ```
 
 Some notes about the configuration:
@@ -169,11 +190,14 @@ Some notes about the configuration:
 - `sentinel_kwargs` is optional and is passed to `redis.Sentinel()`.
   For example, if sentinel has set a password, `sentinel_kwargs` can be
   set to `{'password': 'sentinel_password'}`
-- connections to the Sentinel servers use TLS only if `sentinel_kwargs` has
-  `'ssl': True`. Otherwise the password in `sentinel_kwargs` is sent in clear
-  text, even when `redbeat_redis_use_ssl` is set.
+- [`redbeat_redis_use_ssl`](#redbeat_redis_use_ssl) is required. It applies to
+  the master and to the Sentinel servers. If only the Sentinel servers have no
+  TLS, set `'ssl': False` in `sentinel_kwargs`; its password is then sent in
+  clear text.
 - `username`, `password`, `socket_timeout` and `credential_provider` are passed
   to the connection. Other redis-py options are ignored.
+- `socket_timeout` also applies to the Sentinel servers, unless `sentinel_kwargs`
+  has its own.
 - `socket_timeout` defaults to redis-py's own default: 5 seconds from redis-py
   8.0, none before that. Set it on older versions, where RedBeat logs a
   warning if it is missing; `None` means no timeout and silences the warning.
@@ -192,6 +216,7 @@ REDBEAT_REDIS_OPTIONS = {
     'master_name': 'master',
     'sentinel_kwargs': {'password': 'sentinel_password'},
 }
+REDBEAT_REDIS_USE_SSL = True
 ```
 
 Without a `sentinels` setting, whichever of the `sentinel://`,
@@ -206,8 +231,7 @@ Until the first release after 2027-01-27 RedBeat will still fall back to `BROKER
 given, but that fallback is deprecated: `BROKER_TRANSPORT_OPTIONS`
 belongs to the broker and mixes in settings (`visibility_timeout`, ...)
 that have no meaning for RedBeat's redis connection. If you rely on
-`BROKER_USE_SSL`, set `REDBEAT_REDIS_USE_SSL` before then, or RedBeat will
-connect to the Redis master without TLS.
+`BROKER_USE_SSL`, copy it to `REDBEAT_REDIS_USE_SSL` before then.
 
 ## Redis Cluster support
 
@@ -223,11 +247,15 @@ REDBEAT_REDIS_OPTIONS = {
                       {"host": "192.168.1.4", "port": "30004"}],
     'password': '123',
 }
+REDBEAT_REDIS_USE_SSL = True
 ```
 
 Some notes about the configuration:
 
 - note the use of `redis-cluster` schema within the URL.
+- [`redbeat_redis_use_ssl`](#redbeat_redis_use_ssl) is required. Older redis-py
+  versions ignore some SSL options for clusters without an error, such as
+  `ssl_check_hostname` in 5.3 and `ssl_min_version` in 8.0.
 - `startup_nodes` replaces the hostname and port in the URL. Without it, RedBeat
   connects to the URL's host, on port 30001 if the URL has no port. Everything
   else in the URL is ignored, so set a password in the options. The remaining
