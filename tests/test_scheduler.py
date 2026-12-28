@@ -484,6 +484,34 @@ class ClusterUrlRedBeatCase(AppCase):
             )
 
 
+class ClusterUrlWithoutStartupNodesCase(AppCase):
+    def setup(self):
+        pass
+
+    def test_connects_to_the_node_in_the_url(self):
+        for url, node in [
+            ('redis-cluster://192.168.1.1:7000/0', ('192.168.1.1', 7000)),
+            ('redis-cluster://192.168.1.1', ('192.168.1.1', 30001)),
+        ]:
+            with self.subTest(url=url):
+                self.setUp()
+                self.app.conf.update(redbeat_redis_url=url, redbeat_redis_options={})
+                with mock.patch('redbeat.schedulers.RedisCluster') as redis_cluster:
+                    get_redis(app=self.app)
+                nodes = redis_cluster.call_args.kwargs['startup_nodes']
+                self.assertEqual([(n.host, n.port) for n in nodes], [node])
+
+    def test_startup_nodes_replace_a_url_listing_several_hosts(self):
+        self.app.conf.update(
+            redbeat_redis_url='redis-cluster://a:7000,b:7001/0',
+            redbeat_redis_options={'startup_nodes': [{'host': '192.168.1.1', 'port': 7000}]},
+        )
+        with mock.patch('redbeat.schedulers.RedisCluster') as redis_cluster:
+            get_redis(app=self.app)
+        nodes = redis_cluster.call_args.kwargs['startup_nodes']
+        self.assertEqual([(n.host, n.port) for n in nodes], [('192.168.1.1', 7000)])
+
+
 class SentinelRedBeatCase(AppCase):
     config_dict = {
         'REDBEAT_KEY_PREFIX': 'rb-tests:',

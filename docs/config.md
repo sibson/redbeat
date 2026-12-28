@@ -228,9 +228,10 @@ REDBEAT_REDIS_OPTIONS = {
 Some notes about the configuration:
 
 - note the use of `redis-cluster` schema within the URL.
-- hostname and port are ignored within the actual URL. Redis Cluster
-  uses the `startup_nodes` option, and the remaining options are sent
-  as keyword arguments to `RedisCluster()`.
+- `startup_nodes` replaces the hostname and port in the URL. Without it, RedBeat
+  connects to the URL's host, on port 30001 if the URL has no port. Everything
+  else in the URL is ignored, so set a password in the options. The remaining
+  options are sent as keyword arguments to `RedisCluster()`.
 - to keep the URL as given, for example a `rediss://` configuration
   endpoint, set `'cluster': True` in `REDBEAT_REDIS_OPTIONS` instead.
   RedBeat then connects with `RedisCluster.from_url()`.

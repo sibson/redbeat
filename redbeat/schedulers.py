@@ -199,9 +199,10 @@ def get_redis(app=None):
             extras = {"decode_responses": True, **ssl_options, **connection_options}
             connection = Redis.from_url(conf.redis_url, **extras)
         elif conf.redis_url.startswith('redis-cluster'):
-            startup_nodes = redis_options.get('startup_nodes') or [
-                {"host": "localhost", "port": 30001}
-            ]
+            startup_nodes = redis_options.get('startup_nodes')
+            if not startup_nodes:
+                url = url_to_parts(conf.redis_url)
+                startup_nodes = [{"host": url.hostname or "localhost", "port": url.port or 30001}]
             startup_nodes = [ClusterNode(node["host"], int(node["port"])) for node in startup_nodes]
 
             passthrough_options.update({"decode_responses": True})

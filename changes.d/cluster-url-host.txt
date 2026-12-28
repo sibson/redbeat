@@ -1,0 +1,2 @@
+bugfix, a `redis-cluster://` URL without `startup_nodes` connects to the host
+and port in the URL instead of always `localhost:30001`
