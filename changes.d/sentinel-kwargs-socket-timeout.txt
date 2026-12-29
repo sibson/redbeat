@@ -1,0 +1,2 @@
+bugfix, `socket_timeout` applies to the Sentinel servers even when
+`sentinel_kwargs` is set, unless `sentinel_kwargs` has its own
