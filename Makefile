@@ -11,6 +11,7 @@ setup:
 
 lint:
 	uv run flake8 redbeat tests
+	uv run mypy
 
 build:
 	uv build

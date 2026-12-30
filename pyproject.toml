@@ -51,7 +51,15 @@ dev = [
     "flake8-black",
     "flake8-isort",
     "fakeredis[lua]>=2.27.0",
+    "mypy",
+    "celery-types",
+    "types-python-dateutil",
 ]
+
+[tool.mypy]
+packages = ["redbeat"]
+python_version = "3.11"
+warn_unused_ignores = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["redbeat"]
