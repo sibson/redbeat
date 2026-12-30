@@ -1,0 +1,2 @@
+bugfix, `copy.copy()` works on an `rrule` schedule instead of raising
+`TypeError`, fixes #391
