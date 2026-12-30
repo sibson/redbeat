@@ -373,6 +373,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         kwargs=None,
         enabled=True,
         options=None,
+        app=None,
         **clsargs,
     ):
         super().__init__(
@@ -382,6 +383,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             args=args,
             kwargs=kwargs,
             options=options,
+            app=app_or_default(app),
             **clsargs,
         )
         self.enabled = enabled
