@@ -1,0 +1,3 @@
+bugfix, a `RedBeatSchedulerEntry` built or loaded without an app uses the
+Celery app that is current at that moment in `save()`, `delete()`, `next()`,
+`reschedule()` and `rank` instead of raising `AttributeError`
