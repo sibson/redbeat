@@ -1,2 +1,0 @@
-bugfix, `RedBeatSchedulerEntry.generate_key()` no longer raises
-`AttributeError` when called before anything else has used RedBeat, fixes #345

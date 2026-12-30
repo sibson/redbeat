@@ -1,1 +1,0 @@
-feature, add `redbeat.__version__`

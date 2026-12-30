@@ -1,2 +1,0 @@
-bugfix, with `redbeat_redis_options = {'cluster': True}`, a static entry
-removed from `beat_schedule` no longer keeps running, fixes #373
