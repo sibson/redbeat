@@ -18,7 +18,7 @@ class test_RedBeatConfig(AppCase):
     def test_app_defaults_to_the_current_app(self):
         self.addCleanup(current_app._get_current_object().set_current)
         self.app.set_current()
-        self.app.conf.redbeat_redis_url = 'redis://current-app/0'
+        self.app.conf.broker_url = 'redis://current-app/0'
 
         conf = RedBeatConfig()
 
