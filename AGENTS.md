@@ -21,8 +21,8 @@ Two harness conventions in `tests/basecase.py`:
 
 `make lint` runs flake8 with the black and isort plugins: line length 100,
 single quotes (`skip-string-normalization`), isort `profile = hug`. CI enforces
-it, so run it before pushing. It also runs mypy on `redbeat/`; type hints are there to
-catch bugs internally, with no `py.typed` and no typing promise to users.
+it, so run it before pushing. It also runs mypy on `redbeat/`. Hints catch bugs
+internally; there is no `py.typed` and no typing promise to users.
 
 Every user-visible change gets a changelog fragment in `changes.d/`; name and
 format are in `changes.d/README.md`. Don't
