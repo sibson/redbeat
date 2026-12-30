@@ -12,8 +12,11 @@ from typing import Any
 
 import redis.exceptions
 from celery.app import app_or_default
-from celery.beat import DEFAULT_MAX_INTERVAL  # type: ignore[attr-defined]
-from celery.beat import ScheduleEntry, Scheduler
+from celery.beat import (  # type: ignore[attr-defined]
+    DEFAULT_MAX_INTERVAL,
+    ScheduleEntry,
+    Scheduler,
+)
 from celery.exceptions import ImproperlyConfigured
 from celery.schedules import maybe_schedule
 from celery.signals import beat_init

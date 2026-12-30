@@ -81,5 +81,5 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
-      - name: Run flake8 and mypy
+      - name: Run ruff and mypy
         run: make lint

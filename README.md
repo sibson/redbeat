@@ -2,7 +2,7 @@
 [![PyPI Package](https://img.shields.io/pypi/v/celery-redbeat.svg)](https://pypi.python.org/pypi/celery-redbeat)
 [![Actions Status](https://github.com/sibson/redbeat/workflows/RedBeat%20CI/badge.svg)](https://github.com/sibson/redbeat/actions)
 [![ReadTheDocs](https://readthedocs.org/projects/redbeat/badge/?version=latest&style=flat)](https://redbeat.readthedocs.io/en/latest/)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
 <!-- --8<-- [start:body] -->
 # RedBeat

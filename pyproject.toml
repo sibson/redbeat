@@ -46,10 +46,7 @@ Homepage = "https://github.com/sibson/redbeat"
 [dependency-groups]
 dev = [
     "pytz",
-    "black",
-    "flake8",
-    "flake8-black",
-    "flake8-isort",
+    "ruff",
     "fakeredis[lua]>=2.27.0",
     "mypy",
     "celery-types",
@@ -77,10 +74,11 @@ include = [
     "pyproject.toml",
 ]
 
-[tool.black]
+[tool.ruff]
 line-length = 100
-target_version = ['py311']
-skip-string-normalization = true
 
-[tool.isort]
-profile = "hug"
+[tool.ruff.format]
+quote-style = "preserve"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
