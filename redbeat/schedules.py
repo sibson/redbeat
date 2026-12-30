@@ -1,3 +1,5 @@
+from datetime import timezone
+
 from celery.schedules import BaseSchedule as schedule
 from celery.schedules import schedstate
 from dateutil.rrule import DAILY, HOURLY, MINUTELY, MONTHLY, SECONDLY, WEEKLY, YEARLY
@@ -75,7 +77,8 @@ class rrule(schedule):
             interval,
             wkst,
             count,
-            until,
+            # as wall time, an until in the repeated hour would drop the last run
+            until.astimezone(timezone.utc) if until else None,
             bysetpos,
             bymonth,
             bymonthday,
@@ -89,12 +92,13 @@ class rrule(schedule):
         )
 
     def remaining_estimate(self, last_run_at):
-        last_run_at = self.maybe_make_aware(last_run_at)
+        # datetimes in the same zone compare and subtract as wall time, wrong across a DST change
+        last_run_at = self.maybe_make_aware(last_run_at).astimezone(timezone.utc)
         next_run = self.rrule.after(last_run_at)
         if next_run:
             next_run = self.maybe_make_aware(next_run)
             now = self.maybe_make_aware(self.now())
-            delta = next_run - now
+            delta = next_run.astimezone(timezone.utc) - now.astimezone(timezone.utc)
             return delta
         return None
 

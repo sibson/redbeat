@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol, cast
 
 from celery.schedules import crontab, schedule
-from dateutil.rrule import weekday
+from dateutil.rrule import DAILY, weekday
 
 from .schedules import rrule
 
@@ -33,10 +33,25 @@ def get_utcoffset_minutes(dt: datetime) -> float:
     return utcoffset.total_seconds() / 60 if utcoffset else 0
 
 
-def from_timestamp(seconds: float, tz_minutes: float = 0) -> datetime:
-    """convert seconds since the epoch to an UTC aware datetime"""
-    tz = timezone(timedelta(minutes=tz_minutes)) if tz_minutes else timezone.utc
-    return datetime.fromtimestamp(seconds, tz=tz)
+def get_rrule_timezone(rule: rrule, dt: datetime) -> str | float:
+    """returns the zone name if the rule follows local time, else minutes relative to utc"""
+    zone: str | None = getattr(dt.tzinfo, 'key', None)
+    # dateutil steps in wall time, so in a named zone a rule that runs all day
+    # would stop for an hour when the clocks go back
+    runs_all_day = rule.freq > DAILY and rule.byhour is None
+    if zone is None or zone == 'UTC' or runs_all_day:
+        return get_utcoffset_minutes(dt)
+    return zone
+
+
+def from_timestamp(seconds: float, tz: str | float = 0) -> datetime:
+    """convert seconds since the epoch to an aware datetime, tz is a zone name or minutes"""
+    tzinfo: timezone | zoneinfo.ZoneInfo
+    if isinstance(tz, str):
+        tzinfo = zoneinfo.ZoneInfo(tz)
+    else:
+        tzinfo = timezone(timedelta(minutes=tz)) if tz else timezone.utc
+    return datetime.fromtimestamp(seconds, tz=tzinfo)
 
 
 class RedBeatJSONDecoder(json.JSONDecoder):
@@ -70,9 +85,9 @@ class RedBeatJSONDecoder(json.JSONDecoder):
             # Decode timestamp values into datetime objects
             for key, tz_key in [('dtstart', 'dtstart_tz'), ('until', 'until_tz')]:
                 timestamp = d.get(key)
-                tz_minutes = d.pop(tz_key, 0)
+                tz = d.pop(tz_key, 0)
                 if timestamp is not None:
-                    d[key] = from_timestamp(timestamp, tz_minutes)
+                    d[key] = from_timestamp(timestamp, tz)
             return rrule(**d)
 
         d['__type__'] = objtype
@@ -138,11 +153,11 @@ class RedBeatJSONEncoder(json.JSONEncoder):
             # Convert datetime objects to timestamps
             if obj.dtstart:
                 res['dtstart'] = to_timestamp(obj.dtstart)
-                res['dtstart_tz'] = get_utcoffset_minutes(obj.dtstart)
+                res['dtstart_tz'] = get_rrule_timezone(obj, obj.dtstart)
 
             if obj.until:
                 res['until'] = to_timestamp(obj.until)
-                res['until_tz'] = get_utcoffset_minutes(obj.until)
+                res['until_tz'] = get_rrule_timezone(obj, obj.until)
 
             return res
 

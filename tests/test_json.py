@@ -163,6 +163,52 @@ class RedBeatJSONEncoderTestCase(JSONTestCase):
         self.assertEqual(r1_parsed.dtstart, r2_parsed.dtstart)
         self.assertNotEqual(r1_parsed.dtstart.utcoffset(), r2_parsed.dtstart.utcoffset())
 
+    def round_trip_new_york(self, freq, **kwargs):
+        tz = zoneinfo.ZoneInfo('America/New_York')
+        r = rrule(freq, dtstart=datetime(2025, 1, 1, 9, tzinfo=tz), **kwargs)
+        return self.loads(self.dumps(r))
+
+    def test_rrule_keeps_local_time_across_dst(self):
+        for freq, kwargs in [('DAILY', {}), ('MINUTELY', {'byhour': 9})]:
+            with self.subTest(freq=freq):
+                restored = self.round_trip_new_york(freq, **kwargs)
+
+                self.assertEqual(
+                    restored.rrule.after(datetime(2025, 7, 1, tzinfo=timezone.utc)),
+                    datetime(2025, 7, 1, 13, tzinfo=timezone.utc),
+                )
+
+    def test_rrule_until_keeps_named_timezone(self):
+        until = datetime(2025, 7, 1, 9, tzinfo=zoneinfo.ZoneInfo('America/New_York'))
+        restored = self.round_trip_new_york('DAILY', until=until)
+
+        self.assertEqual(restored.until, until)
+        self.assertEqual(restored.until.tzinfo, until.tzinfo)
+        self.assertEqual(restored.rrule[-1], until)
+
+    def test_rrule_until_in_the_repeated_hour(self):
+        tz = zoneinfo.ZoneInfo('America/New_York')
+        until = datetime(2025, 11, 2, 1, 10, tzinfo=tz, fold=1)
+        restored = self.round_trip_new_york('DAILY', byhour=1, byminute=30, until=until)
+
+        self.assertEqual(
+            restored.rrule[-1].astimezone(timezone.utc),
+            datetime(2025, 11, 2, 5, 30, tzinfo=timezone.utc),
+        )
+
+    def test_hourly_rrule_runs_in_the_repeated_hour(self):
+        restored = self.round_trip_new_york('HOURLY')
+
+        self.assertEqual(
+            restored.rrule.after(datetime(2025, 11, 2, 5, 30, tzinfo=timezone.utc)),
+            datetime(2025, 11, 2, 6, tzinfo=timezone.utc),
+        )
+
+    def test_rrule_utc_zone_is_stored_as_minutes(self):
+        r = rrule('DAILY', dtstart=datetime(2025, 1, 1, tzinfo=zoneinfo.ZoneInfo('UTC')))
+
+        self.assertEqual(json.loads(self.dumps(r))['dtstart_tz'], 0)
+
     def test_weekday(self):
         w = dateutil_rrule.weekday(5)
         result = self.dumps(w)
@@ -260,6 +306,12 @@ class RedBeatJSONDecoderTestCase(JSONTestCase):
                 'MINUTELY', dtstart=datetime(2015, 12, 30, 12, 59, 22, tzinfo=timezone.utc), count=1
             ),
         )
+
+    def test_rrule_with_fixed_offset(self):
+        d = self.rrule(dtstart_tz=-300.0)
+
+        result = self.loads(json.dumps(d))
+        self.assertEqual(result.dtstart.utcoffset(), timedelta(hours=-5))
 
     def test_weekday(self):
         d = self.weekday()
