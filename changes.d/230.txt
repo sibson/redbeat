@@ -1,2 +1,0 @@
-bugfix, beat that loses its lock logs an error and exits with status 1
-instead of dying with a `LockNotOwnedError` traceback, fixes #230

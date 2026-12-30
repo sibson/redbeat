@@ -1,2 +1,0 @@
-bugfix, beat no longer fails at startup on `redis-cluster://` URLs with
-`AttributeError: 'dict' object has no attribute 'name'`
