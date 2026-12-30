@@ -1,3 +1,4 @@
+import copy
 from datetime import datetime, timedelta
 from unittest import TestCase
 from unittest.mock import patch
@@ -78,3 +79,13 @@ class test_rrule_is_due(TestCase):
         is_due, next = r.is_due(datetime.utcnow() + timedelta(minutes=1))
         self.assertFalse(is_due)
         self.assertEqual(next, None)
+
+
+class test_rrule_copy(TestCase):
+    def test_copy_has_the_same_occurrences(self):
+        original = rrule('DAILY', dtstart=datetime(2025, 1, 1), count=3)
+
+        copied = copy.copy(original)
+
+        self.assertIsNot(copied, original)
+        self.assertEqual(list(copied.rrule), list(original.rrule))
