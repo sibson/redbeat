@@ -62,9 +62,12 @@ class test_RedBeatEntry(RedBeatCase):
         self.assertEqual(initial.key, loaded.key)
         self.assertEqual(initial.task, loaded.task)
 
-    def test_entry_without_an_app_uses_the_current_app(self):
+    def make_app_current(self):
         self.addCleanup(current_app._get_current_object().set_current)
         self.app.set_current()
+
+    def test_entry_without_an_app_uses_the_current_app(self):
+        self.make_app_current()
         redis = self.app.redbeat_redis
 
         saved = RedBeatSchedulerEntry('no-app', 'tasks.test', schedule(run_every=60)).save()
@@ -81,8 +84,7 @@ class test_RedBeatEntry(RedBeatCase):
         self.assertIsNone(redis.zscore(schedule_key, loaded.key))
 
     def test_entry_without_an_app_or_schedule_can_be_deleted(self):
-        self.addCleanup(current_app._get_current_object().set_current)
-        self.app.set_current()
+        self.make_app_current()
         saved = self.create_entry(name='no-app').save()
 
         RedBeatSchedulerEntry('no-app').delete()
@@ -90,8 +92,7 @@ class test_RedBeatEntry(RedBeatCase):
         self.assertFalse(self.app.redbeat_redis.exists(saved.key))
 
     def test_entry_without_an_app_keeps_the_app_it_was_created_under(self):
-        self.addCleanup(current_app._get_current_object().set_current)
-        self.app.set_current()
+        self.make_app_current()
         entry = RedBeatSchedulerEntry('no-app', 'tasks.test', schedule(run_every=60))
 
         TestApp().set_current()
