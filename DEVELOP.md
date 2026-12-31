@@ -10,6 +10,13 @@ make setup
 make test
 ```
 
+GitHub's blame view skips the formatting-only commits listed in
+`.git-blame-ignore-revs`. For `git blame` to skip them too:
+
+```console
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
+
 ## Integration tests
 
 `tests/integration/` runs the scheduler paths against a real Redis, a
