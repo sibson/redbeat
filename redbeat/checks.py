@@ -13,7 +13,7 @@ from celery.utils.log import get_logger
 logger = get_logger('celery.beat')
 
 KeyExpiryCheckMode = Literal['ignore', 'warn', 'error', 'raise']
-KEY_EXPIRY_CHECK_MODES = get_args(KeyExpiryCheckMode)
+KEY_EXPIRY_CHECK_MODES: tuple[KeyExpiryCheckMode, ...] = get_args(KeyExpiryCheckMode)
 DEFAULT_KEY_EXPIRY_CHECK: KeyExpiryCheckMode = 'error'
 
 EVICTABLE_MESSAGE = (
@@ -88,10 +88,10 @@ def _find_evictable_policies(config: Mapping[Any, Any]) -> list[str]:
 
 def _per_node(config: Mapping[Any, Any]) -> list[tuple[str, Mapping[str, str]]]:
     # a cluster client answers CONFIG GET with a reply per node
-    if not isinstance(config, dict) or not config:
+    if not isinstance(config, Mapping) or not config:
         return []
 
-    if all(isinstance(value, dict) for value in config.values()):
+    if all(isinstance(value, Mapping) for value in config.values()):
         return sorted(config.items())
 
     return [('', config)]

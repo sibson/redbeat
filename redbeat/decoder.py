@@ -43,7 +43,7 @@ class RedBeatJSONDecoder(json.JSONDecoder):
     def __init__(self, *args: Any, **kargs: Any) -> None:
         super().__init__(object_hook=self.dict_to_object, *args, **kargs)
 
-    def dict_to_object(self, d: dict[str, Any]) -> Any:
+    def dict_to_object(self, d: dict[str, Any]) -> object:
         if '__type__' not in d:
             return d
 
@@ -81,7 +81,7 @@ class RedBeatJSONDecoder(json.JSONDecoder):
 
 
 class RedBeatJSONEncoder(json.JSONEncoder):
-    def default(self, obj: Any) -> Any:
+    def default(self, obj: object) -> dict[str, Any]:
         if isinstance(obj, datetime):
             if obj.tzinfo is None:
                 timezone: str | float = 'UTC'
