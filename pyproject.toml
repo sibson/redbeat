@@ -57,6 +57,7 @@ dev = [
 packages = ["redbeat"]
 python_version = "3.11"
 warn_unused_ignores = true
+strict_equality = true
 
 [[tool.mypy.overrides]]
 module = [

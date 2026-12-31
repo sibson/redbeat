@@ -4,15 +4,17 @@
 # Copyright 2015 Marc Sibson
 
 
-from typing import Any, Protocol
+from collections.abc import Mapping
+from typing import Any, Literal, Protocol, get_args
 
 import redis.exceptions
 from celery.utils.log import get_logger
 
 logger = get_logger('celery.beat')
 
-KEY_EXPIRY_CHECK_MODES = ('ignore', 'warn', 'error', 'raise')
-DEFAULT_KEY_EXPIRY_CHECK = 'error'
+KeyExpiryCheckMode = Literal['ignore', 'warn', 'error', 'raise']
+KEY_EXPIRY_CHECK_MODES = get_args(KeyExpiryCheckMode)
+DEFAULT_KEY_EXPIRY_CHECK: KeyExpiryCheckMode = 'error'
 
 EVICTABLE_MESSAGE = (
     "Redis%s is configured with maxmemory %s and maxmemory-policy '%s', which lets "
@@ -26,10 +28,12 @@ class RedBeatKeyExpiryError(RuntimeError):
 
 
 class ConfigReader(Protocol):
-    def config_get(self, pattern: str) -> Any: ...
+    def config_get(self, pattern: str) -> Mapping[Any, Any]: ...
 
 
-def check_key_expiry(client: ConfigReader, mode: str = DEFAULT_KEY_EXPIRY_CHECK) -> list[str]:
+def check_key_expiry(
+    client: ConfigReader, mode: KeyExpiryCheckMode = DEFAULT_KEY_EXPIRY_CHECK
+) -> list[str]:
     """Report Redis configuration that lets RedBeat's keys disappear."""
     if mode == 'ignore':
         return []
@@ -58,7 +62,7 @@ def check_key_expiry(client: ConfigReader, mode: str = DEFAULT_KEY_EXPIRY_CHECK)
     return findings
 
 
-def _find_evictable_policies(config: Any) -> list[str]:
+def _find_evictable_policies(config: Mapping[Any, Any]) -> list[str]:
     evicting: dict[tuple[int, str], list[str]] = {}
     for node, node_config in _per_node(config):
         try:
@@ -82,7 +86,7 @@ def _find_evictable_policies(config: Any) -> list[str]:
     ]
 
 
-def _per_node(config: Any) -> list[tuple[str, Any]]:
+def _per_node(config: Mapping[Any, Any]) -> list[tuple[str, Mapping[str, str]]]:
     # a cluster client answers CONFIG GET with a reply per node
     if not isinstance(config, dict) or not config:
         return []

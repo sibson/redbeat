@@ -2,12 +2,24 @@ import calendar
 import json
 import zoneinfo
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Protocol, cast
 
 from celery.schedules import crontab, schedule
 from dateutil.rrule import weekday
 
 from .schedules import rrule
+
+
+class CrontabFields(Protocol):
+    _orig_minute: object
+    _orig_hour: object
+    _orig_day_of_week: object
+    _orig_day_of_month: object
+    _orig_month_of_year: object
+
+
+class IntervalFields(Protocol):
+    run_every: timedelta
 
 
 def to_timestamp(dt: datetime) -> int:
@@ -76,7 +88,10 @@ class RedBeatJSONEncoder(json.JSONEncoder):
             elif hasattr(obj.tzinfo, 'key'):
                 timezone = obj.tzinfo.key
             else:
-                timezone = obj.utcoffset().total_seconds()  # type: ignore[union-attr]
+                offset = obj.utcoffset()
+                if offset is None:
+                    raise ValueError('timezone %r has no UTC offset' % obj.tzinfo)
+                timezone = offset.total_seconds()
 
             return {
                 '__type__': 'datetime',
@@ -91,13 +106,14 @@ class RedBeatJSONEncoder(json.JSONEncoder):
             }
 
         if isinstance(obj, crontab):
+            fields = cast(CrontabFields, obj)
             return {
                 '__type__': 'crontab',
-                'minute': obj._orig_minute,  # type: ignore[attr-defined]
-                'hour': obj._orig_hour,  # type: ignore[attr-defined]
-                'day_of_week': obj._orig_day_of_week,  # type: ignore[attr-defined]
-                'day_of_month': obj._orig_day_of_month,  # type: ignore[attr-defined]
-                'month_of_year': obj._orig_month_of_year,  # type: ignore[attr-defined]
+                'minute': fields._orig_minute,
+                'hour': fields._orig_hour,
+                'day_of_week': fields._orig_day_of_week,
+                'day_of_month': fields._orig_day_of_month,
+                'month_of_year': fields._orig_month_of_year,
             }
 
         if isinstance(obj, rrule):
@@ -139,7 +155,7 @@ class RedBeatJSONEncoder(json.JSONEncoder):
         if isinstance(obj, schedule):
             return {
                 '__type__': 'interval',
-                'every': obj.run_every.total_seconds(),  # type: ignore[attr-defined]
+                'every': cast(IntervalFields, obj).run_every.total_seconds(),
                 'relative': bool(obj.relative),
             }
 
