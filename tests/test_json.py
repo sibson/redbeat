@@ -117,10 +117,10 @@ class RedBeatJSONEncoderTestCase(JSONTestCase):
     def test_datetime_in_the_repeated_hour_keeps_its_offset(self):
         paris = zoneinfo.ZoneInfo('Europe/Paris')
         dt = datetime(2027, 10, 31, 2, 10, tzinfo=paris, fold=1)
-        result = json.loads(self.dumps(dt))
+        payload = self.dumps(dt)
 
-        self.assertEqual(result['timezone'], 3600)
-        self.assertEqual(self.loads(self.dumps(dt)).utcoffset(), timedelta(hours=1))
+        self.assertEqual(json.loads(payload)['timezone'], 3600)
+        self.assertEqual(self.loads(payload).utcoffset(), timedelta(hours=1))
 
     def test_datetime_with_fixedoffset(self):
         dt = self.now(tzinfo=timezone(timedelta(hours=4)))

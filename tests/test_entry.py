@@ -257,7 +257,7 @@ class test_RedBeatEntryDST(RedBeatCase):
 
     def test_last_run_at_in_the_repeated_hour_survives_save(self):
         second_pass = datetime(2027, 10, 31, 1, 10, tzinfo=timezone.utc)
-        last_run_at = second_pass.astimezone(ZoneInfo('Europe/Paris'))
+        last_run_at = second_pass.astimezone(self.app.timezone)
         entry = self.create_entry(last_run_at=last_run_at).save()
 
         loaded = RedBeatSchedulerEntry.from_key(entry.key, app=self.app)
