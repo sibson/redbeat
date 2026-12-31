@@ -98,9 +98,9 @@ Not everything is UTC. Each value has one rule:
   moves the wall clock, not elapsed time, and drops `fold`. `due_at`
   converts first.
 - **A stored datetime is wall-clock fields plus `timezone`**: a zone name,
-  or an offset in seconds when the tzinfo has no name. `fold: 1` is written
-  only for the second pass of a repeated hour; without it that hour decodes
-  3600 s early.
+  or an offset in seconds when the tzinfo has no name. A `fold=1` datetime,
+  the second pass of a repeated hour, is also written with its offset: the
+  zone name alone decodes that hour 3600 s early.
 
 ## Startup
 

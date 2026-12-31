@@ -85,7 +85,7 @@ class RedBeatJSONEncoder(json.JSONEncoder):
         if isinstance(obj, datetime):
             if obj.tzinfo is None:
                 timezone: str | float = 'UTC'
-            elif hasattr(obj.tzinfo, 'key'):
+            elif hasattr(obj.tzinfo, 'key') and not obj.fold:
                 timezone = obj.tzinfo.key
             else:
                 offset = obj.utcoffset()
@@ -93,7 +93,7 @@ class RedBeatJSONEncoder(json.JSONEncoder):
                     raise ValueError('timezone %r has no UTC offset' % obj.tzinfo)
                 timezone = offset.total_seconds()
 
-            stored: dict[str, Any] = {
+            return {
                 '__type__': 'datetime',
                 'year': obj.year,
                 'month': obj.month,
@@ -104,9 +104,6 @@ class RedBeatJSONEncoder(json.JSONEncoder):
                 'microsecond': obj.microsecond,
                 'timezone': timezone,
             }
-            if obj.fold:
-                stored['fold'] = obj.fold
-            return stored
 
         if isinstance(obj, crontab):
             fields = cast(CrontabFields, obj)

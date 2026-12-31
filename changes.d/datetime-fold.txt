@@ -1,3 +1,3 @@
 bugfix, a `last_run_at` saved in the second pass of the repeated hour, when
-the clocks go back, is no longer read back one hour early: the stored
-datetime keeps its `fold`
+the clocks go back, is no longer read back one hour early: a datetime in
+that hour is stored with its UTC offset instead of its zone name

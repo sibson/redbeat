@@ -114,12 +114,12 @@ class RedBeatJSONEncoderTestCase(JSONTestCase):
         expected = self.datetime_as_dict(timezone='Asia/Shanghai', __type__='datetime')
         self.assertEqual(json.loads(result), expected)
 
-    def test_datetime_in_the_repeated_hour_keeps_its_fold(self):
+    def test_datetime_in_the_repeated_hour_keeps_its_offset(self):
         paris = zoneinfo.ZoneInfo('Europe/Paris')
         dt = datetime(2027, 10, 31, 2, 10, tzinfo=paris, fold=1)
         result = json.loads(self.dumps(dt))
 
-        self.assertEqual(result['fold'], 1)
+        self.assertEqual(result['timezone'], 3600)
         self.assertEqual(self.loads(self.dumps(dt)).utcoffset(), timedelta(hours=1))
 
     def test_datetime_with_fixedoffset(self):
@@ -238,13 +238,6 @@ class RedBeatJSONDecoderTestCase(JSONTestCase):
         d.pop('__type__')
         d.pop('timezone')
         self.assertEqual(result, datetime(tzinfo=zoneinfo.ZoneInfo('Asia/Shanghai'), **d))
-
-    def test_datetime_with_fold(self):
-        repeated_hour = {'year': 2027, 'month': 10, 'day': 31, 'hour': 2, 'fold': 1}
-        d = self.datetime_as_dict(__type__='datetime', timezone='Europe/Paris', **repeated_hour)
-        result = self.loads(json.dumps(d))
-
-        self.assertEqual(result.utcoffset(), timedelta(hours=1))
 
     def test_datetime_with_fixed_offset(self):
         d = self.datetime_as_dict(__type__='datetime', timezone=5 * 60 * 60)
