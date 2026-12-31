@@ -57,6 +57,14 @@ dev = [
 packages = ["redbeat"]
 python_version = "3.11"
 warn_unused_ignores = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+module = [
+    "redbeat.checks",
+    "redbeat.decoder",
+]
+disallow_untyped_defs = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["redbeat"]

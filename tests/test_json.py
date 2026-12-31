@@ -1,6 +1,6 @@
 import json
 import zoneinfo
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from unittest import TestCase
 
 from celery.schedules import crontab, schedule
@@ -90,7 +90,16 @@ class JSONTestCase(TestCase):
         return d
 
 
+class NoOffset(tzinfo):
+    def utcoffset(self, dt):
+        return None
+
+
 class RedBeatJSONEncoderTestCase(JSONTestCase):
+    def test_datetime_timezone_without_an_offset(self):
+        with self.assertRaisesRegex(ValueError, 'no UTC offset'):
+            self.dumps(datetime(2015, 12, 30, tzinfo=NoOffset()))
+
     def test_datetime_no_tz(self):
         dt = self.now()
         result = self.dumps(dt)
