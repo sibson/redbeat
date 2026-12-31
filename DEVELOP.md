@@ -10,7 +10,7 @@ make setup
 make test
 ```
 
-GitHub's blame view skips the formatting-only commits listed in
+GitHub's blame view skips the bulk formatting commits listed in
 `.git-blame-ignore-revs`. For `git blame` to skip them too:
 
 ```console
