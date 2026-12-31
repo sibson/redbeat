@@ -254,3 +254,22 @@ class test_RedBeatEntryDST(RedBeatCase):
         last_run_at = datetime(2027, 3, 27, 10, 0, 1, tzinfo=paris)
 
         self.assert_due_at(last_run_at, datetime(2027, 3, 28, 8, 0, tzinfo=timezone.utc))
+
+    def test_last_run_at_in_the_repeated_hour_survives_save(self):
+        second_pass = datetime(2027, 10, 31, 1, 10, tzinfo=timezone.utc)
+        last_run_at = second_pass.astimezone(self.app.timezone)
+        entry = self.create_entry(last_run_at=last_run_at).save()
+
+        loaded = RedBeatSchedulerEntry.from_key(entry.key, app=self.app)
+
+        self.assertEqual(loaded.last_run_at.astimezone(timezone.utc), second_pass)
+
+    def test_from_key_returns_last_run_at_in_the_app_timezone(self):
+        stored = datetime(2027, 7, 1, 12, 0, tzinfo=timezone(timedelta(hours=5)))
+        entry = self.create_entry(last_run_at=stored).save()
+
+        loaded = RedBeatSchedulerEntry.from_key(entry.key, app=self.app)
+
+        self.assertEqual(loaded.last_run_at, stored)
+        self.assertEqual(loaded.last_run_at.tzinfo, self.app.timezone)
+        self.assertEqual(loaded.last_run_at.hour, 9)

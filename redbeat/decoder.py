@@ -85,7 +85,7 @@ class RedBeatJSONEncoder(json.JSONEncoder):
         if isinstance(obj, datetime):
             if obj.tzinfo is None:
                 timezone: str | float = 'UTC'
-            elif hasattr(obj.tzinfo, 'key'):
+            elif hasattr(obj.tzinfo, 'key') and not obj.fold:
                 timezone = obj.tzinfo.key
             else:
                 offset = obj.utcoffset()
