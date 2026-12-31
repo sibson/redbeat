@@ -37,6 +37,11 @@ definition and metadata.
   `relative` for an interval) cannot change without a migration. Adding a
   field to `definition` or `meta` breaks older beats: they pass it to the entry
   constructor, which raises `TypeError`, and beat exits.
+- **`dtstart_tz` and `until_tz` of an rrule hold a zone name or minutes from
+  UTC.** The name keeps a rule at the same local time across DST changes. Rules
+  more frequent than daily without `byhour` keep the minutes: in a named zone
+  they would stop for an hour when the clocks go back. Beats before 2.5.1
+  read only minutes and exit on a name.
 - **Do not add an expiry to any key but the lock.** The eviction check
   accepts `volatile-*` policies on that basis
   ([Redis requirements](config.md#redis-requirements)).

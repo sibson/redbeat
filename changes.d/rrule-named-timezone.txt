@@ -1,0 +1,4 @@
+bugfix, an rrule entry with a named timezone keeps its local time after a DST
+change instead of running an hour early or late. Create entries saved at runtime
+again to fix them, and upgrade beat before the processes that save entries:
+older beats exit when they read a zone name

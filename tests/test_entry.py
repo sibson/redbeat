@@ -10,6 +10,7 @@ from celery.utils.time import maybe_make_aware
 
 from redbeat import RedBeatSchedulerEntry
 from redbeat.decoder import RedBeatJSONDecoder, from_timestamp, to_timestamp
+from redbeat.schedules import rrule
 from tests.basecase import RedBeatCase
 
 CELERY_CONFIG_DEFAULT_KWARGS = {}
@@ -254,3 +255,27 @@ class test_RedBeatEntryDST(RedBeatCase):
         last_run_at = datetime(2027, 3, 27, 10, 0, 1, tzinfo=paris)
 
         self.assert_due_at(last_run_at, datetime(2027, 3, 28, 8, 0, tzinfo=timezone.utc))
+
+    def test_rrule_due_at_when_the_clocks_change(self):
+        paris = ZoneInfo('Europe/Paris')
+        for last_run_at, expected in [
+            (datetime(2027, 3, 27, 10, 0, 1), datetime(2027, 3, 28, 8, 0)),
+            (datetime(2027, 10, 30, 10, 0, 1), datetime(2027, 10, 31, 9, 0)),
+        ]:
+            with self.subTest(last_run_at=last_run_at):
+                last_run_at = last_run_at.replace(tzinfo=paris)
+                dtstart = datetime(2027, 1, 1, 10, 0, tzinfo=paris)
+                s = rrule('DAILY', dtstart=dtstart, nowfun=lambda: last_run_at, app=self.app)
+                entry = self.create_entry(s=s, last_run_at=last_run_at)
+
+                self.assertEqual(entry.due_at, expected.replace(tzinfo=timezone.utc))
+
+    def test_rrule_run_in_the_repeated_hour_is_not_due_again(self):
+        paris = ZoneInfo('Europe/Paris')
+        last_run_at = datetime(2027, 10, 31, 2, 10, tzinfo=paris, fold=1)
+        dtstart = datetime(2027, 10, 1, 2, 30, tzinfo=paris)
+        s = rrule('DAILY', dtstart=dtstart, nowfun=lambda: last_run_at, app=self.app)
+        entry = self.create_entry(s=s, last_run_at=last_run_at)
+
+        self.assertFalse(entry.is_due()[0])
+        self.assertEqual(entry.due_at, datetime(2027, 11, 1, 1, 30, tzinfo=timezone.utc))
