@@ -586,15 +586,12 @@ class RedBeatScheduler(Scheduler):
     key_expiry_findings = ()
 
     def __init__(self, app, lock_key=None, lock_timeout=None, **kwargs):
-        ensure_conf(app)  # set app.redbeat_conf
+        conf = ensure_conf(app)
         super(RedBeatScheduler, self).__init__(app, **kwargs)
 
-        self.lock_key = lock_key or self._redbeat_conf.lock_key
+        self.lock_key = lock_key or conf.lock_key
         self.lock_timeout = (
-            lock_timeout
-            or self._redbeat_conf.lock_timeout
-            or self.max_interval * 5
-            or self.lock_timeout
+            lock_timeout or conf.lock_timeout or self.max_interval * 5 or self.lock_timeout
         )
         if self.lock_key and self.lock_timeout <= self.max_interval:
             raise ImproperlyConfigured(
@@ -603,35 +600,30 @@ class RedBeatScheduler(Scheduler):
                     self.lock_timeout, self.max_interval
                 )
             )
-        self.key_expiry_findings = check_key_expiry(
-            get_redis(self.app), self._redbeat_conf.key_expiry_check
-        )
-
-    @property
-    def _redbeat_conf(self) -> RedBeatConfig:
-        return ensure_conf(self.app)
+        self.key_expiry_findings = check_key_expiry(get_redis(self.app), conf.key_expiry_check)
 
     def setup_schedule(self):
+        conf = ensure_conf(self.app)
         # cleanup old static schedule entries
         client = get_redis(self.app)
-        previous = {key for key in client.smembers(self._redbeat_conf.statics_key)}
-        removed = previous.difference(self._redbeat_conf.schedule.keys())
+        previous = {key for key in client.smembers(conf.statics_key)}
+        removed = previous.difference(conf.schedule.keys())
 
         for name in removed:
             logger.debug("beat: Removing old static schedule entry '%s'.", name)
             with client.pipeline() as pipe:
                 RedBeatSchedulerEntry(name, app=self.app).delete()
-                pipe.srem(self._redbeat_conf.statics_key, name)
+                pipe.srem(conf.statics_key, name)
                 pipe.execute()
 
         # setup static schedule entries
-        self.install_default_entries(self._redbeat_conf.schedule)
-        if self._redbeat_conf.schedule:
-            self.update_from_dict(self._redbeat_conf.schedule)
+        self.install_default_entries(conf.schedule)
+        if conf.schedule:
+            self.update_from_dict(conf.schedule)
 
             # keep track of static schedule entries,
             # so we notice when any are removed at next startup
-            client.sadd(self._redbeat_conf.statics_key, *self._redbeat_conf.schedule.keys())
+            client.sadd(conf.statics_key, *conf.schedule.keys())
 
     def update_from_dict(self, dict_):
         for name, entry in dict_.items():
@@ -660,15 +652,16 @@ class RedBeatScheduler(Scheduler):
     def schedule(self):
         logger.debug('beat: Selecting tasks')
 
+        conf = ensure_conf(self.app)
         max_due_at = to_timestamp(self.app.now())
         client = get_redis(self.app)
 
         with client.pipeline() as pipe:
-            pipe.zrangebyscore(self._redbeat_conf.schedule_key, 0, max_due_at)
+            pipe.zrangebyscore(conf.schedule_key, 0, max_due_at)
 
             # peek into the next tick to accuratly calculate sleep between ticks
             pipe.zrangebyscore(
-                self._redbeat_conf.schedule_key,
+                conf.schedule_key,
                 '({}'.format(max_due_at),
                 max_due_at + self.max_interval,
                 start=0,
@@ -687,7 +680,7 @@ class RedBeatScheduler(Scheduler):
                     'means Redis evicted or expired it',
                     key,
                 )
-                client.zrem(self._redbeat_conf.schedule_key, key)
+                client.zrem(conf.schedule_key, key)
                 continue
 
             d[entry.name] = entry
