@@ -64,7 +64,6 @@ module = [
     "redbeat.decoder",
 ]
 disallow_untyped_defs = true
-check_untyped_defs = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["redbeat"]
