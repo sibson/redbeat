@@ -17,6 +17,9 @@ GitHub's blame view skips the bulk formatting commits listed in
 git config blame.ignoreRevsFile .git-blame-ignore-revs
 ```
 
+The setting covers every worktree, and `git blame` then fails on checkouts
+older than the file. `git config --unset blame.ignoreRevsFile` turns it off.
+
 ## Integration tests
 
 `tests/integration/` runs the scheduler paths against a real Redis, a
