@@ -4,7 +4,7 @@
 # Copyright 2015 Marc Sibson
 
 
-from typing import Any
+from typing import Any, Protocol
 
 import redis.exceptions
 from celery.utils.log import get_logger
@@ -25,7 +25,11 @@ class RedBeatKeyExpiryError(RuntimeError):
     """Redis is configured to let RedBeat's keys be evicted."""
 
 
-def check_key_expiry(client: Any, mode: str = DEFAULT_KEY_EXPIRY_CHECK) -> list[str]:
+class ConfigReader(Protocol):
+    def config_get(self, pattern: str) -> Any: ...
+
+
+def check_key_expiry(client: ConfigReader, mode: str = DEFAULT_KEY_EXPIRY_CHECK) -> list[str]:
     """Report Redis configuration that lets RedBeat's keys disappear."""
     if mode == 'ignore':
         return []
