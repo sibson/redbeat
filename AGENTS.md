@@ -19,10 +19,11 @@ Two harness conventions in `tests/basecase.py`:
   celery convention. It is style only: unittest collects any `TestCase`
   subclass.
 
-`make lint` runs flake8 with the black and isort plugins: line length 100,
-single quotes (`skip-string-normalization`), isort `profile = hug`. CI enforces
-it, so run it before pushing. It also runs mypy on `redbeat/`. Hints catch bugs
-internally; there is no `py.typed` and no typing promise to users.
+`make lint` runs `ruff check` and `ruff format --check` (settings in
+`pyproject.toml`); quotes are not rewritten, so use single ones. To fix what they report, run `uv run ruff format redbeat tests`
+and `uv run ruff check --fix redbeat tests`. CI enforces it, so run it before
+pushing. It also runs mypy on `redbeat/`. Hints catch bugs internally; there is no
+`py.typed` and no typing promise to users.
 
 Every user-visible change gets a changelog fragment in `changes.d/`; name and
 format are in `changes.d/README.md`. Don't
