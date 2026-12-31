@@ -20,8 +20,8 @@ Two harness conventions in `tests/basecase.py`:
   subclass.
 
 `make lint` runs `ruff check` and `ruff format --check` (settings in
-`pyproject.toml`); quotes are not rewritten, so use single ones. To fix what they report, run `uv run ruff format redbeat tests`
-and `uv run ruff check --fix redbeat tests`. CI enforces it, so run it before
+`pyproject.toml`); quotes are not rewritten, so use single ones. To fix what they report, run `uv run ruff format .`
+and `uv run ruff check --fix .`. CI enforces it, so run it before
 pushing. It also runs mypy on `redbeat/`. Hints catch bugs internally; there is no
 `py.typed` and no typing promise to users.
 

@@ -145,7 +145,7 @@ def main():
             return 1
         default = f'fixtures/issue-{args.number}.json'
         summary = (
-            f'{len(fixture["comments"])} comments kept, ' f'{fixture["comments_withheld"]} withheld'
+            f'{len(fixture["comments"])} comments kept, {fixture["comments_withheld"]} withheld'
         )
 
     out = pathlib.Path(args.out or default)
