@@ -291,8 +291,8 @@ class RedBeatConfig:
     def __init__(self, app: Celery | None = None) -> None:
         self.app = app = app_or_default(app)
         self.key_prefix: str = self.either_or('redbeat_key_prefix', 'redbeat:')
-        self.schedule_key = self.key_prefix + ':schedule'
-        self.statics_key = self.key_prefix + ':statics'
+        self.schedule_key: str = self.key_prefix + ':schedule'
+        self.statics_key: str = self.key_prefix + ':statics'
         self.redis_url = self.either_or('redbeat_redis_url', app.conf['BROKER_URL'])
         if not self.is_key_in_conf('redbeat_redis_url'):
             self._warn_deprecated(
