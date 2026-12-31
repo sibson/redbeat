@@ -87,7 +87,6 @@ line-length = 100
 
 [tool.ruff.format]
 quote-style = "preserve"
-exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]

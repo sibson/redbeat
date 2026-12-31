@@ -168,9 +168,11 @@ configuration syntax is inspired from
 # celeryconfig.py
 REDBEAT_REDIS_URL = 'redis-sentinel://redis-sentinel:26379/0'
 REDBEAT_REDIS_OPTIONS = {
-    'sentinels': [('192.168.1.1', 26379),
-                  ('192.168.1.2', 26379),
-                  ('192.168.1.3', 26379)],
+    'sentinels': [
+        ('192.168.1.1', 26379),
+        ('192.168.1.2', 26379),
+        ('192.168.1.3', 26379),
+    ],
     'password': '123',
     'db': 0,
     'service_name': 'master',
@@ -241,10 +243,12 @@ The redis connection can use a Redis cluster:
 # celeryconfig.py
 REDBEAT_REDIS_URL = 'redis-cluster://redis-cluster:30001/0'
 REDBEAT_REDIS_OPTIONS = {
-    'startup_nodes': [{"host": "192.168.1.1", "port": "30001"},
-                      {"host": "192.168.1.2", "port": "30002"},
-                      {"host": "192.168.1.3", "port": "30003"},
-                      {"host": "192.168.1.4", "port": "30004"}],
+    'startup_nodes': [
+        {"host": "192.168.1.1", "port": "30001"},
+        {"host": "192.168.1.2", "port": "30002"},
+        {"host": "192.168.1.3", "port": "30003"},
+        {"host": "192.168.1.4", "port": "30004"},
+    ],
     'password': '123',
 }
 REDBEAT_REDIS_USE_SSL = True
