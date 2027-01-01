@@ -1,7 +1,7 @@
 import warnings
 from unittest import mock
 
-from celery import Celery, current_app
+from celery import current_app
 from celery.contrib.testing.app import TestApp
 
 from redbeat.schedulers import RedBeatConfig, get_redis
@@ -187,7 +187,7 @@ class test_SettingsOfNone(AppCase):
             CELERY_REDBEAT_KEY_PREFIX = None
             CELERY_REDBEAT_LOCK_KEY = None
 
-        self.app = Celery(set_as_current=False)
+        self.app = TestApp()
         self.app.config_from_object(Settings, namespace='CELERY')
 
     def test_none_falls_back_like_an_unset_setting(self):
