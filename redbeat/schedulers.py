@@ -381,6 +381,13 @@ class RedBeatConfig:
         return self.either_or(name) is not None
 
 
+UPDATE_META = """\
+if redis.call('HEXISTS', KEYS[1], 'definition') == 1 then
+    redis.call('HSET', KEYS[1], 'meta', ARGV[1])
+end
+"""
+
+
 class RedBeatSchedulerEntry(ScheduleEntry):
     _meta = None
 
@@ -559,8 +566,10 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             'total_run_count': self.total_run_count,
         }
         with get_redis(self.app).pipeline() as pipe:
-            pipe.hset(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
-            pipe.zadd(self.app.redbeat_conf.schedule_key, {self.key: self.score})
+            pipe.execute_command(
+                'EVAL', UPDATE_META, 1, self.key, json.dumps(meta, cls=RedBeatJSONEncoder)
+            )
+            pipe.zadd(self.app.redbeat_conf.schedule_key, {self.key: self.score}, xx=True)
             pipe.execute()
 
     def is_due(self):

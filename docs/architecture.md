@@ -30,6 +30,12 @@ definition and metadata.
   entry and running it never overwrite each other: `save()` creates `meta`
   only if absent (`HSETNX`), and only `next()` and `reschedule()` overwrite
   it.
+- **Only `save()` creates an entry.** An application can delete an entry that
+  beat has already loaded, so `next()` and `reschedule()` write `meta` with a
+  script that first checks the hash has a `definition`, and the score with
+  `ZADD XX`. The script takes only the entry's key, because on a cluster the
+  sorted set is in a different slot. It is queued with `execute_command('EVAL', ...)`
+  because redis-py blocks `eval()` and `evalsha()` on cluster pipelines.
 - **Keep every write pipeline idempotent.** redis-py can re-send a
   pipeline after a connection error (see [Connections](#connections)).
 - **Stored JSON is a wire format.** Other languages write these hashes.

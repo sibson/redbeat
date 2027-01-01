@@ -169,6 +169,18 @@ class test_RedBeatEntry(RedBeatCase):
         score = self.app.redbeat_redis.zrank(self.app.redbeat_conf.schedule_key, initial.key)
         self.assertIsNone(score)
 
+    def test_updating_a_deleted_entry_does_not_bring_it_back(self):
+        for update in (RedBeatSchedulerEntry.next, RedBeatSchedulerEntry.reschedule):
+            with self.subTest(update.__name__):
+                saved = self.create_entry().save()
+                loaded = RedBeatSchedulerEntry.from_key(saved.key, app=self.app)
+                saved.delete()
+
+                update(loaded)
+
+                self.assertFalse(self.app.redbeat_redis.exists(saved.key))
+                self.assertIsNone(loaded.rank)
+
     def test_due_at_never_run(self):
         entry = self.create_entry(last_run_at=datetime.min)
 

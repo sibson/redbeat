@@ -64,6 +64,15 @@ class RealRedisBehaviour:
         self.assertFalse(self.client.exists(saved.key))
         self.assertIsNone(self.client.zscore(ensure_conf(self.app).schedule_key, saved.key))
 
+    def test_updating_a_deleted_entry_leaves_no_keys(self):
+        loaded = self.entry().save()
+        loaded.delete()
+
+        loaded.next()
+
+        self.assertFalse(self.client.exists(loaded.key))
+        self.assertIsNone(loaded.rank)
+
     def test_tick_sends_a_due_task_and_reschedules_it(self):
         saved = self.entry(last_run_at=self.app.now() - timedelta(minutes=5)).save()
         scheduler = self.locked_scheduler()

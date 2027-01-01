@@ -298,6 +298,9 @@ policies only drop keys carrying an expiry, and the only expiry RedBeat sets
 is on `redbeat::lock`, which is supposed to expire, that is what releases the
 lock when a beat process dies.
 
+If an ACL limits RedBeat's Redis user, it must allow `EVAL`. Beat runs a script
+for every task it sends, and sends nothing when Redis refuses it.
+
 At startup RedBeat reads `maxmemory-policy` and reports an evicting one,
 in the log and in the beat banner, under the control of
 `redbeat_key_expiry_check` above. That single `CONFIG GET` is the whole
