@@ -7,6 +7,7 @@
 import json
 import ssl
 import warnings
+from collections.abc import Callable
 from datetime import MINYEAR, datetime, timezone
 from typing import Any, Literal
 
@@ -23,6 +24,7 @@ from kombu.utils.objects import cached_property
 from kombu.utils.url import maybe_sanitize_url, url_to_parts
 from redis import Redis
 from redis.cluster import ClusterNode, RedisCluster
+from redis.lock import Lock
 from redis.sentinel import MasterNotFoundError, Sentinel
 from tenacity import (
     RetryCallState,
@@ -45,6 +47,15 @@ logger = get_logger('celery.beat')
 
 REDBEAT_REDIS_KEY = "redbeat_redis"
 REDBEAT_SENTINEL_KEY = "redbeat_sentinel"
+
+
+class RetrySafeLock(Lock):
+    def do_acquire(self, token: Any) -> bool:
+        if super().do_acquire(token):
+            return True
+        # When the reply to an earlier attempt was lost, we already hold the lock.
+        self.local.token = token
+        return self.owned()
 
 
 class RetryingConnection:
@@ -76,11 +87,39 @@ class RetryingConnection:
         if not callable(method):
             return method
 
-        @retry(**self.retry_kwargs)
-        def retrier(*args: Any, **kwargs: Any) -> Any:
-            return method(*args, **kwargs)
+        return self._retrying(method)
 
-        return retrier
+    def _retrying(self, method: Callable[..., Any]) -> Callable[..., Any]:
+        return retry(**self.retry_kwargs)(method)
+
+    def pipeline(self, *args: Any, **kwargs: Any) -> Any:
+        pipe: Any = self.wrapped_connection.pipeline(*args, **kwargs)
+        # A cluster pipeline retries itself, and keeps its commands elsewhere.
+        if isinstance(self.wrapped_connection, RedisCluster):
+            return pipe
+
+        execute = pipe.execute
+
+        def retrying_execute(*args: Any, **kwargs: Any) -> Any:
+            commands = pipe.command_stack
+
+            def attempt() -> Any:
+                # execute() empties the pipeline even when it fails
+                pipe.command_stack = commands
+                return execute(*args, **kwargs)
+
+            return self._retrying(attempt)()
+
+        pipe.execute = retrying_execute
+        return pipe
+
+    def lock(self, name: str, **kwargs: Any) -> Any:
+        lock: Any = self.wrapped_connection.lock(name, **{'lock_class': RetrySafeLock, **kwargs})
+        # owned() and release() are not retried, so that beat can shut down
+        # while Redis is unreachable.
+        lock.do_acquire = self._retrying(lock.do_acquire)
+        lock.extend = self._retrying(lock.extend)
+        return lock
 
     @staticmethod
     def _log_retry_attempt(retry_state: RetryCallState) -> None:
@@ -731,9 +770,19 @@ class RedBeatScheduler(Scheduler):
     def close(self):
         if self.lock:
             logger.info('beat: Releasing lock')
-            if self.lock.owned():
-                self.lock.release()
-            self.lock = None
+            lock, self.lock = self.lock, None
+            try:
+                if lock.owned():
+                    lock.release()
+            except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError) as exc:
+                # A signal handler calls close(), maybe during a retried command,
+                # which would catch this error and keep beat running.
+                logger.warning(
+                    'beat: Could not release lock %s, it expires within %s seconds: %s',
+                    self.lock_key,
+                    self.lock_timeout,
+                    exc,
+                )
         super().close()
         if self.exit_code is not None:
             raise SystemExit(self.exit_code)

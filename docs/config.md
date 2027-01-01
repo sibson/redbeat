@@ -30,10 +30,17 @@ keys from them, and the sentinel and cluster backends keep reading the
 options documented below. Set `redbeat_redis_options` explicitly to pass
 connection options through to the client.
 
-`retry_period` retries a single Redis command for that many seconds after a
-connection error or timeout, or forever if set to `-1`. It does not cover
-pipelines or the lock, which beat uses on every tick. Those get only redis-py's
-own retries. If `retry_period` is not set, RedBeat adds no retries.
+`retry_period` keeps beat running through a dropped connection: RedBeat retries
+each Redis call, pipeline and lock request for that many seconds after a
+connection error or timeout, or forever if set to `-1`. If Redis is still
+unreachable after that, beat stops. If `retry_period` is not set, RedBeat adds
+no retries, and one dropped connection can stop beat.
+
+- Programs that save entries wait in the same way, so `-1` in a web process
+  blocks its requests while Redis is down.
+- Keep it below [`redbeat_lock_timeout`](#redbeat_lock_timeout). A beat that
+  retries for longer can lose its lock to a standby and send a task twice.
+- On Redis Cluster, pipelines get only redis-py's own retries.
 
 !!! warning "Deprecated since 2.4.2"
     The fallback to [`broker_transport_options`][broker_transport_options] is deprecated and

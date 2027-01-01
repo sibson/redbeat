@@ -1,0 +1,4 @@
+bugfix, `retry_period` now also covers pipelines and the beat lock, so a dropped
+Redis connection no longer stops beat when it is set. Saving an entry from your
+own code waits in the same way. On Redis Cluster, pipelines still get only
+redis-py's retries, fixes #252
