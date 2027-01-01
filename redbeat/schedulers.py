@@ -631,6 +631,8 @@ class RedBeatScheduler(Scheduler):
 
             try:
                 entry = self._maybe_entry(name, entry)
+                if entry.schedule is None:
+                    raise ValueError('it has no schedule')
             except Exception as exc:
                 logger.error(ADD_ENTRY_ERROR, name, exc, entry)
                 continue

@@ -1,3 +1,3 @@
-bugfix, an invalid `beat_schedule` entry, such as one with no schedule, is
-always logged and skipped instead of sometimes stopping beat at startup. A copy
-already in Redis keeps running until you fix or remove the entry
+bugfix, a `beat_schedule` entry that cannot be built or saved, such as one with
+no schedule, is always logged and skipped instead of sometimes stopping beat. A
+copy already in Redis keeps running until you fix or remove the entry

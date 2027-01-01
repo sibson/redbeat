@@ -351,6 +351,17 @@ class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
                 self.assertEqual(saved.task, 'tasks.good')
                 saved.delete()
 
+    def test_entry_without_a_schedule_does_not_replace_one_that_never_ran(self):
+        client = get_redis(self.app)
+        stored = self.create_entry(name='bad').save()
+        client.hdel(stored.key, 'meta')
+        before = client.hgetall(stored.key)
+
+        with self.assertLogs('celery.beat', level='ERROR'):
+            self.s.update_from_dict({'bad': {'task': 'tasks.bad'}})
+
+        self.assertEqual(client.hgetall(stored.key), before)
+
     def test_redis_error_while_saving_an_entry_is_raised(self):
         for error in (ConnectionError, RedisClusterException):
             with self.subTest(error.__name__):
