@@ -1,0 +1,3 @@
+build, depend on `tzdata`, which Celery 5.7.0 no longer brings in on Linux and
+macOS, so zone names the system does not know, such as `US/Eastern` on Debian,
+still load
