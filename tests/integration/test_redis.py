@@ -155,8 +155,25 @@ class test_sentinel(RealRedisBehaviour, TestCase):
         }
 
 
+class RealClusterBehaviour(RealRedisBehaviour):
+    def set_config(self, node, maxmemory, policy):
+        self.client.config_set('maxmemory', maxmemory, target_nodes=node)
+        self.client.config_set('maxmemory-policy', policy, target_nodes=node)
+
+    def test_key_expiry_check_finds_one_evicting_node(self):
+        default = self.client.get_default_node()
+        node = next(node for node in self.client.get_primaries() if node != default)
+        self.addCleanup(self.set_config, node, 0, 'noeviction')
+        self.set_config(node, '100mb', 'allkeys-lru')
+
+        findings = check_key_expiry(self.client, 'warn')
+
+        self.assertEqual(len(findings), 1)
+        self.assertIn('on node {}'.format(node.name), findings[0])
+
+
 @skipUnless(CLUSTER_NODE, 'set REDBEAT_TEST_CLUSTER_NODE to run against a real Redis Cluster')
-class test_cluster_url(RealRedisBehaviour, TestCase):
+class test_cluster_url(RealClusterBehaviour, TestCase):
     @property
     def config(self):
         host, port = host_port(CLUSTER_NODE)
@@ -168,7 +185,7 @@ class test_cluster_url(RealRedisBehaviour, TestCase):
 
 
 @skipUnless(CLUSTER_NODE, 'set REDBEAT_TEST_CLUSTER_NODE to run against a real Redis Cluster')
-class test_cluster_option(RealRedisBehaviour, TestCase):
+class test_cluster_option(RealClusterBehaviour, TestCase):
     @property
     def config(self):
         return {

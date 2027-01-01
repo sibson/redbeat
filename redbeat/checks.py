@@ -9,6 +9,7 @@ from typing import Any, Literal, Protocol, get_args
 
 import redis.exceptions
 from celery.utils.log import get_logger
+from redis.cluster import RedisCluster
 
 logger = get_logger('celery.beat')
 
@@ -28,7 +29,7 @@ class RedBeatKeyExpiryError(RuntimeError):
 
 
 class ConfigReader(Protocol):
-    def config_get(self, pattern: str) -> Mapping[Any, Any]: ...
+    def config_get(self, pattern: str, *, target_nodes: str) -> Mapping[Any, Any]: ...
 
 
 def check_key_expiry(
@@ -39,7 +40,7 @@ def check_key_expiry(
         return []
 
     try:
-        config = client.config_get('maxmemory*')
+        config = client.config_get('maxmemory*', target_nodes=RedisCluster.ALL_NODES)
     except redis.exceptions.RedisError as exc:
         message = 'could not read the Redis maxmemory policy: %s' % exc
         if mode == 'raise':

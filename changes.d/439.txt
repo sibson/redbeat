@@ -1,0 +1,3 @@
+bugfix, on Redis Cluster the startup eviction check reads every node instead of
+one, so a node set to evict RedBeat's keys is reported, and stops beat from
+starting under `redbeat_key_expiry_check = 'raise'`, fixes #439

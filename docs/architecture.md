@@ -100,7 +100,7 @@ sequenceDiagram
     opt banner (not with --quiet or worker -B)
         B->>S: lazy instance, no setup_schedule()
         S->>S: when locking, lock_timeout > max_interval, else ImproperlyConfigured
-        S->>R: eviction check (CONFIG GET maxmemory*)
+        S->>R: eviction check (CONFIG GET maxmemory*, on every cluster node)
     end
     B->>S: Service.start builds the ticking instance
     S->>R: setup_schedule(): reconcile beat_schedule, write entries
