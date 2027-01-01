@@ -140,7 +140,8 @@ entry.reschedule(last_run_at=app.now())
 ```
 
 `total_run_count` is kept. If the entry has been deleted since you loaded it,
-`reschedule()` does not bring it back; `save()` does.
+or is missing from the sorted set, `reschedule()` does not put it back in the
+schedule; `save()` does.
 
 ## Metadata
 
