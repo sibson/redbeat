@@ -199,15 +199,15 @@ class test_invalid_hash(RedBeatSchedulerTestBase):
 
     def assert_skipped_and_kept(self, key):
         stored = self.client.hgetall(key)
-        good = self.create_entry(name='good', s=due_now).save()
+        overdue = self.app.now() - timedelta(hours=1)
+        good = self.create_entry(name='good', run_every=60, last_run_at=overdue).save()
 
-        with self.assertLogs('celery.beat', level='ERROR') as cm:
-            self.s.tick()
+        with patch.object(self.s, 'send_task') as send_task:
+            with self.assertLogs('celery.beat', level='ERROR') as cm:
+                self.s.tick()
 
         self.assertEqual([r.args[0] for r in cm.records], [key])
-        self.assertIsNotNone(
-            RedBeatSchedulerEntry.from_key(good.key, app=self.app).last_run_at, 'good did not run'
-        )
+        self.assertEqual([call.args[0] for call in send_task.call_args_list], [good.task])
         self.assertEqual(self.client.hgetall(key), stored)
         self.assertEqual(self.client.zscore(self.schedule_key, key), 0)
 
@@ -251,6 +251,13 @@ class test_invalid_hash(RedBeatSchedulerTestBase):
         self.update_static_entry()
 
         self.assertEqual(RedBeatSchedulerEntry.from_key(key, app=self.app).task, 'tasks.fixed')
+
+    def test_redis_error_while_storing_a_static_entry_is_raised(self):
+        self.store_raw('{not json')
+
+        with patch.object(self.s.Entry, 'save', side_effect=[ConnectionError, None]):
+            with self.assertRaises(ConnectionError):
+                self.update_static_entry()
 
     def test_invalid_meta_of_a_static_entry_is_kept(self):
         last_day = {'__type__': 'datetime', 'year': 9999, 'month': 12, 'day': 31, 'hour': 23}
