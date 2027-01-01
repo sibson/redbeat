@@ -8,6 +8,7 @@ import json
 import ssl
 import threading
 import warnings
+from contextlib import contextmanager
 from datetime import MINYEAR, datetime, timezone
 from typing import Any, Literal
 
@@ -604,6 +605,22 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         )
 
 
+_startup = threading.local()
+
+
+@contextmanager
+def _refuse_nested_startup():
+    if getattr(_startup, 'running', False):
+        # Celery's signal handler uses Service.scheduler, which builds a
+        # second scheduler while the first is still waiting for Redis.
+        raise SystemExit
+    _startup.running = True
+    try:
+        yield
+    finally:
+        _startup.running = False
+
+
 class RedBeatScheduler(Scheduler):
     # how often should we sync in schedule information
     # from the backend redis database
@@ -617,32 +634,23 @@ class RedBeatScheduler(Scheduler):
 
     key_expiry_findings = ()
 
-    _startup = threading.local()
-
+    @_refuse_nested_startup()
     def __init__(self, app, lock_key=None, lock_timeout=None, **kwargs):
-        if getattr(self._startup, 'running', False):
-            # Celery's signal handler uses Service.scheduler, which builds a
-            # second scheduler while the first is still waiting for Redis.
-            raise SystemExit
-        self._startup.running = True
-        try:
-            conf = ensure_conf(app)
-            super(RedBeatScheduler, self).__init__(app, **kwargs)
+        conf = ensure_conf(app)
+        super(RedBeatScheduler, self).__init__(app, **kwargs)
 
-            self.lock_key = lock_key or conf.lock_key
-            self.lock_timeout = (
-                lock_timeout or conf.lock_timeout or self.max_interval * 5 or self.lock_timeout
-            )
-            if self.lock_key and self.lock_timeout <= self.max_interval:
-                raise ImproperlyConfigured(
-                    'redbeat_lock_timeout ({}s) must be greater than beat_max_loop_interval ({}s); '
-                    'beat would lose its lock whenever it sleeps for a full loop interval'.format(
-                        self.lock_timeout, self.max_interval
-                    )
+        self.lock_key = lock_key or conf.lock_key
+        self.lock_timeout = (
+            lock_timeout or conf.lock_timeout or self.max_interval * 5 or self.lock_timeout
+        )
+        if self.lock_key and self.lock_timeout <= self.max_interval:
+            raise ImproperlyConfigured(
+                'redbeat_lock_timeout ({}s) must be greater than beat_max_loop_interval ({}s); '
+                'beat would lose its lock whenever it sleeps for a full loop interval'.format(
+                    self.lock_timeout, self.max_interval
                 )
-            self.key_expiry_findings = check_key_expiry(get_redis(self.app), conf.key_expiry_check)
-        finally:
-            self._startup.running = False
+            )
+        self.key_expiry_findings = check_key_expiry(get_redis(self.app), conf.key_expiry_check)
 
     def setup_schedule(self):
         conf = ensure_conf(self.app)
