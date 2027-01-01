@@ -1,0 +1,2 @@
+build, require Celery 5.5.2 or later: on older versions `due_at` is an hour off
+on the days the clocks change

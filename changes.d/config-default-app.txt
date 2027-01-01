@@ -1,2 +1,0 @@
-bugfix, `RedBeatConfig()` without an app uses the current Celery app instead
-of raising `AttributeError`

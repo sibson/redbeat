@@ -1,4 +1,3 @@
 feature, beat installs, updates and removes the entries of `beat_schedule` in a
 fixed number of Redis round trips instead of several per entry, so it starts
-faster with many entries. A stored `beat_schedule` entry whose definition cannot
-be read is now overwritten instead of stopping beat
+faster with many entries

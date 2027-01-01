@@ -231,6 +231,16 @@ class RedBeatJSONDecoderTestCase(JSONTestCase):
         d.pop('timezone')
         self.assertEqual(result, datetime(tzinfo=zoneinfo.ZoneInfo('Asia/Shanghai'), **d))
 
+    def test_named_timezone_loads_without_system_zone_files(self):
+        self.addCleanup(zoneinfo.reset_tzpath)
+        zoneinfo.reset_tzpath(to=[])
+        zoneinfo.ZoneInfo.clear_cache(only_keys=['US/Eastern'])
+
+        d = self.datetime_as_dict(__type__='datetime', timezone='US/Eastern')
+        result = self.loads(json.dumps(d))
+
+        self.assertEqual(result.utcoffset(), timedelta(hours=-5))
+
     def test_datetime_with_fixed_offset(self):
         d = self.datetime_as_dict(__type__='datetime', timezone=5 * 60 * 60)
         result = self.loads(json.dumps(d))
