@@ -26,6 +26,7 @@ from redbeat.schedulers import (
     ensure_conf,
     get_redis,
 )
+from redbeat.schedules import rrule
 from tests.basecase import AppCase, RedBeatCase
 
 
@@ -104,6 +105,24 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
         entries = [RedBeatSchedulerEntry.from_key(key, app=self.app) for key in keys]
 
         self.assertEqual(sorted(e.name for e in entries), [due.name, later.name])
+
+    def test_ended_entries_are_deletable_via_their_score(self):
+        ended = rrule('DAILY', dtstart=datetime(2020, 1, 1), count=1)
+        self.create_entry(name='ended', s=ended).save()
+        self.create_entry(name='disabled', s=ended, enabled=False).save()
+        self.create_entry(name='later', s=self.due_later).save()
+        conf = ensure_conf(self.app)
+        client = get_redis(self.app)
+        disabled_key = RedBeatSchedulerEntry.generate_key(self.app, 'disabled')
+        later_key = RedBeatSchedulerEntry.generate_key(self.app, 'later')
+
+        for key in client.zrangebyscore(conf.schedule_key, -1, -1):
+            entry = RedBeatSchedulerEntry.from_key(key, app=self.app)
+            if entry.enabled and entry.due_at is None:
+                entry.delete()
+
+        self.assertEqual(client.zrange(conf.schedule_key, 0, -1), [disabled_key, later_key])
+        self.assertFalse(client.exists(RedBeatSchedulerEntry.generate_key(self.app, 'ended')))
 
     def test_clear_schedule_removes_dynamic_entries(self):
         for name in ('a', 'b', 'c'):
