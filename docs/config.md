@@ -147,6 +147,11 @@ experience network problems, within `redbeat_lock_timeout` plus
 `beat_max_loop_interval` seconds another node will acquire the lock and start
 running (see [Tuning](#redbeat_lock_timeout)).
 
+When the previous holder resumes, it notices at its next tick that it
+no longer holds the lock, logs an error naming the lock key, and exits with
+status 1. Run beat under systemd, supervisord or similar so it is restarted as
+a backup node.
+
 To see which beat is running, read the lock. Its value starts with the
 hostname and process id of the beat that holds it:
 
@@ -154,11 +159,6 @@ hostname and process id of the beat that holds it:
 $ redis-cli GET redbeat::lock
 "beat-1.example.com:4242:0b0c5f0e6b0f4b0c9a53f2f7c1d1a8e4"
 ```
-
-When the previous holder resumes, it notices at its next tick that it
-no longer holds the lock, logs an error naming the lock key, and exits with
-status 1. Run beat under systemd, supervisord or similar so it is restarted as
-a backup node.
 
 [broker_url]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_url
 [broker_use_ssl]: http://docs.celeryproject.org/en/4.0/userguide/configuration.html#std:setting-broker_use_ssl
