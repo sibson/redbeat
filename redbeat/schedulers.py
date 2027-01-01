@@ -723,7 +723,7 @@ class RedBeatScheduler(Scheduler):
                 if next_time_to_run:
                     remaining_times.append(next_time_to_run)
         except RuntimeError:
-            logger.debug('beat: RuntimeError', exc_info=True)
+            logger.exception('beat: Tick ended early; the remaining due tasks were not sent')
 
         return min(remaining_times + [self.max_interval])
 

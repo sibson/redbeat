@@ -265,6 +265,15 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         self.assertEqual(sleep, 1.0)
 
+    def test_runtime_error_that_ends_a_tick_is_logged(self):
+        self.create_entry(s=due_now).save()
+
+        with patch.object(self.s, 'maybe_due', side_effect=RuntimeError('boom')):
+            with self.assertLogs('celery.beat', level='ERROR') as cm:
+                self.s.tick()
+
+        self.assertIn('RuntimeError: boom', cm.output[0])
+
     def test_old_static_entries_are_removed(self):
         redis = self.app.redbeat_redis
         schedule = {'test': {'task': 'test', 'schedule': mocked_schedule(42)}}
