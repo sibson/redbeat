@@ -1,14 +1,14 @@
 import ssl
 import unittest
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 from unittest.mock import MagicMock, Mock, patch
 
 import pytz
 from celery.beat import DEFAULT_MAX_INTERVAL, Service
 from celery.exceptions import ImproperlyConfigured
-from celery.schedules import schedstate, schedule
+from celery.schedules import crontab, schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
@@ -26,6 +26,7 @@ from redbeat.schedulers import (
     ensure_conf,
     get_redis,
 )
+from redbeat.schedules import rrule
 from tests.basecase import AppCase, RedBeatCase
 
 
@@ -288,6 +289,58 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         self.s.lock = None
         with self.assertRaises(AttributeError):
             self.s.tick()
+
+
+class test_RedBeatScheduler_clock_changes(RedBeatCase):
+    config_dict = {'timezone': 'Europe/Paris', 'redbeat_lock_key': False}
+
+    clocks_go_forward = datetime(2027, 3, 28, tzinfo=timezone.utc)
+    clocks_go_back = datetime(2027, 10, 31, tzinfo=timezone.utc)
+
+    def sent(self, s, start, duration, step=timedelta(minutes=10)):
+        now = start
+        sent = []
+
+        with patch.object(self.app, 'now', lambda: now.astimezone(self.app.timezone)):
+            self.create_entry(s=s, last_run_at=start).save()
+            beat = RedBeatScheduler(app=self.app, lazy=True)
+            with patch.object(beat, 'send_task', lambda *args, **kwargs: sent.append(now)):
+                while now < start + duration:
+                    beat.tick()
+                    now += step
+
+        return sent
+
+    def assert_sent(self, s, day, hours):
+        self.app.redbeat_redis.flushdb()
+
+        sent = self.sent(s, day - timedelta(hours=12), timedelta(hours=48))
+
+        self.assertEqual(sent, [day + timedelta(hours=h) for h in hours])
+
+    def test_interval_runs_on_time_in_the_repeated_hour(self):
+        start = self.clocks_go_back + timedelta(hours=1)
+
+        sent = self.sent(schedule(600), start, timedelta(minutes=55), step=timedelta(minutes=1))
+
+        self.assertEqual(sent, [start + timedelta(minutes=m) for m in (10, 20, 30, 40, 50)])
+
+    def test_intervals_and_rrules_keep_their_period(self):
+        for day in (self.clocks_go_forward, self.clocks_go_back):
+            dtstart = day - timedelta(hours=12)
+            for s in (schedule(6 * 3600), rrule('HOURLY', interval=6, dtstart=dtstart)):
+                with self.subTest(day=day, s=s):
+                    self.assert_sent(s, day, range(-6, 36, 6))
+
+    def test_crontabs_keep_their_local_time(self):
+        for day, hours in ((self.clocks_go_forward, [8, 32]), (self.clocks_go_back, [9, 33])):
+            with self.subTest(day=day):
+                self.assert_sent(crontab(hour=10, minute=0), day, hours)
+
+    def test_relative_daily_interval_runs_at_local_midnight(self):
+        for day, hours in ((self.clocks_go_forward, [-1, 22]), (self.clocks_go_back, [-2, 23])):
+            with self.subTest(day=day):
+                self.assert_sent(schedule(24 * 3600, relative=True), day, hours)
 
 
 class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):

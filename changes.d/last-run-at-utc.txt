@@ -1,0 +1,3 @@
+feature, `last_run_at` is in UTC, on an entry and in its stored metadata,
+instead of the app timezone. Schedule classes are still given it in the app
+timezone, #401

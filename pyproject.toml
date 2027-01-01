@@ -29,9 +29,10 @@ classifiers = [
 ]
 dependencies = [
     "redis>=4.5",
-    "celery>=5.0",
+    "celery>=5.7.0",
     "python-dateutil",
     "tenacity",
+    "tzdata",
 ]
 
 [project.optional-dependencies]

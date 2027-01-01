@@ -1,0 +1,3 @@
+bugfix, an interval shorter than an hour runs on time through the hour that
+repeats when the clocks go back, instead of stopping or running on every tick.
+A crontab still skips that hour, which is Celery's behaviour, #445

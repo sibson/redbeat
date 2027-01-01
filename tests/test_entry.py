@@ -9,7 +9,7 @@ from celery.schedules import crontab, schedule
 from celery.utils.time import maybe_make_aware
 
 from redbeat import RedBeatSchedulerEntry
-from redbeat.decoder import RedBeatJSONDecoder, from_timestamp, to_timestamp
+from redbeat.decoder import RedBeatJSONDecoder, RedBeatJSONEncoder, from_timestamp, to_timestamp
 from tests.basecase import RedBeatCase
 
 CELERY_CONFIG_DEFAULT_KWARGS = {}
@@ -262,14 +262,58 @@ class test_RedBeatEntryDST(RedBeatCase):
 
         loaded = RedBeatSchedulerEntry.from_key(entry.key, app=self.app)
 
-        self.assertEqual(loaded.last_run_at.astimezone(timezone.utc), second_pass)
+        self.assertEqual(loaded.last_run_at, second_pass)
 
-    def test_from_key_returns_last_run_at_in_the_app_timezone(self):
-        stored = datetime(2027, 7, 1, 12, 0, tzinfo=timezone(timedelta(hours=5)))
-        entry = self.create_entry(last_run_at=stored).save()
+    def assert_utc(self, last_run_at, expected):
+        self.assertEqual(last_run_at, expected)
+        self.assertEqual(last_run_at.tzinfo, ZoneInfo('UTC'))
+
+    def test_last_run_at_is_utc_however_it_is_set(self):
+        given = datetime(2027, 7, 1, 12, 0, tzinfo=timezone(timedelta(hours=5)))
+        expected = datetime(2027, 7, 1, 7, 0, tzinfo=timezone.utc)
+        entry = self.create_entry(last_run_at=given)
+        self.assert_utc(entry.last_run_at, expected)
+
+        self.assert_utc(entry.next(last_run_at=given).last_run_at, expected)
+
+        entry.reschedule(last_run_at=given)
+        self.assert_utc(entry.last_run_at, expected)
+
+    def test_naive_last_run_at_is_read_as_utc(self):
+        entry = self.create_entry(last_run_at=datetime(2027, 7, 1, 7, 0))
+
+        self.assert_utc(entry.last_run_at, datetime(2027, 7, 1, 7, 0, tzinfo=timezone.utc))
+
+    def test_last_run_at_is_stored_in_utc(self):
+        entry = self.create_entry().save()
+
+        meta = json.loads(self.app.redbeat_redis.hget(entry.key, 'meta'))
+
+        self.assertEqual(meta['last_run_at']['timezone'], 'UTC')
+
+    def test_schedules_get_last_run_at_in_the_app_timezone(self):
+        given = []
+
+        class RecordingSchedule(schedule):
+            def remaining_estimate(self, last_run_at):
+                given.append(last_run_at)
+                return super().remaining_estimate(last_run_at)
+
+        last_run_at = datetime(2027, 7, 1, 7, 0, tzinfo=timezone.utc)
+        entry = self.create_entry(s=RecordingSchedule(60), last_run_at=last_run_at)
+
+        entry.is_due()
+        entry.due_at
+
+        self.assertEqual(given, [last_run_at] * 2)
+        self.assertEqual([dt.tzinfo for dt in given], [self.app.timezone] * 2)
+
+    def test_last_run_at_stored_in_another_zone_loads_as_utc(self):
+        entry = self.create_entry().save()
+        stored = datetime(2027, 7, 1, 9, 0, tzinfo=ZoneInfo('Europe/Paris'))
+        meta = json.dumps({'last_run_at': stored}, cls=RedBeatJSONEncoder)
+        self.app.redbeat_redis.hset(entry.key, 'meta', meta)
 
         loaded = RedBeatSchedulerEntry.from_key(entry.key, app=self.app)
 
-        self.assertEqual(loaded.last_run_at, stored)
-        self.assertEqual(loaded.last_run_at.tzinfo, self.app.timezone)
-        self.assertEqual(loaded.last_run_at.hour, 9)
+        self.assert_utc(loaded.last_run_at, datetime(2027, 7, 1, 7, 0, tzinfo=timezone.utc))
