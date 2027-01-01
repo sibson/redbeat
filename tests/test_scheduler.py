@@ -73,9 +73,11 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
         self.assertEqual(self.s.schedule, {})
 
     def test_schedule_includes_current_and_next(self):
+        # scores are whole seconds: a 1s delay can come due if the clock ticks over mid-test
+        due_soon = mocked_schedule(self.s.max_interval / 2)
         due = self.create_entry(name='due', s=due_now).save()
-        up_next = self.create_entry(name='up_next', s=due_next).save()
-        up_next2 = self.create_entry(name='up_next2', s=due_next).save()
+        up_next = self.create_entry(name='up_next', s=due_soon).save()
+        up_next2 = self.create_entry(name='up_next2', s=due_soon).save()
         later = self.create_entry(name='later', s=self.due_later).save()
 
         schedule = self.s.schedule
