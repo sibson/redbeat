@@ -13,10 +13,16 @@ from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
 from redis.connection import Connection, SSLConnection
-from redis.exceptions import ConnectionError
+from redis.exceptions import (
+    ConnectionError,
+    RedisClusterException,
+    ResponseError,
+    TimeoutError,
+)
 from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
 
 from redbeat import RedBeatScheduler
+from redbeat.decoder import to_timestamp
 from redbeat.schedulers import (
     RedBeatConfig,
     RedBeatSchedulerEntry,
@@ -265,6 +271,15 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         self.assertEqual(sleep, 1.0)
 
+    def test_runtime_error_that_ends_a_tick_is_logged(self):
+        self.create_entry(s=due_now).save()
+
+        with patch.object(self.s, 'maybe_due', side_effect=RuntimeError('boom')):
+            with self.assertLogs('celery.beat', level='ERROR') as cm:
+                self.s.tick()
+
+        self.assertIn('RuntimeError: boom', cm.output[0])
+
     def test_old_static_entries_are_removed(self):
         redis = self.app.redbeat_redis
         schedule = {'test': {'task': 'test', 'schedule': mocked_schedule(42)}}
@@ -318,6 +333,51 @@ class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
 
         mock_entry_save.assert_called_once()
 
+    def test_invalid_entry_is_skipped_and_its_stored_copy_kept(self):
+        client = get_redis(self.app)
+        stored = self.create_entry(name='bad').save()
+        before = client.hgetall(stored.key)
+        good = {'task': 'tasks.good', 'schedule': 60}
+
+        for bad in [{'colour': 'red'}, {'schedule': None}, {'args': [object()]}]:
+            with self.subTest(bad):
+                entry = {'task': 'tasks.bad', 'schedule': 60, **bad}
+                with self.assertLogs('celery.beat', level='ERROR') as cm:
+                    self.s.update_from_dict({'bad': entry, 'good': good})
+
+                self.assertIn("Couldn't add entry 'bad'", cm.output[0])
+                self.assertEqual(client.hgetall(stored.key), before)
+                saved = RedBeatSchedulerEntry.from_name('good', app=self.app)
+                self.assertEqual(saved.task, 'tasks.good')
+                saved.delete()
+
+    def test_entry_without_a_schedule_does_not_replace_one_that_never_ran(self):
+        client = get_redis(self.app)
+        stored = self.create_entry(name='bad').save()
+        client.hdel(stored.key, 'meta')
+        before = client.hgetall(stored.key)
+
+        with self.assertLogs('celery.beat', level='ERROR'):
+            self.s.update_from_dict({'bad': {'task': 'tasks.bad'}})
+
+        self.assertEqual(client.hgetall(stored.key), before)
+
+    def test_redis_error_while_saving_an_entry_is_raised(self):
+        for error in (ConnectionError, RedisClusterException):
+            with self.subTest(error.__name__):
+                with patch.object(RedBeatSchedulerEntry, 'save', side_effect=error):
+                    with self.assertRaises(error):
+                        self.s.update_from_dict({'good': {'task': 'tasks.good', 'schedule': 60}})
+
+    def test_overdue_entry_stays_overdue(self):
+        last_run_at = self.app.now() - timedelta(hours=1)
+        stored = self.create_entry(name='late', last_run_at=last_run_at).save()
+
+        self.s.update_from_dict({'late': {'task': 'tasks.late', 'schedule': 60}})
+
+        score = get_redis(self.app).zscore(ensure_conf(self.app).schedule_key, stored.key)
+        self.assertLessEqual(score, to_timestamp(self.app.now()))
+
 
 class NotSentinelRedBeatCase(AppCase):
     config_dict = {
@@ -350,6 +410,29 @@ class RetryPeriodRedBeatCase(AppCase):
         assert isinstance(redis_client, RetryingConnection)
         self.assertTrue(from_url.called)
         self.assertNotIn('retry_period', from_url.call_args.kwargs)
+
+
+class test_RetryingConnection(unittest.TestCase):
+    def client(self, retry_period, *replies):
+        self.redis = Mock()
+        self.redis.ping.side_effect = replies
+        return RetryingConnection(retry_period, self.redis)
+
+    def test_retries_connection_errors_and_timeouts(self):
+        client = self.client(-1, ConnectionError, TimeoutError, 'PONG')
+
+        with patch('tenacity.nap.time.sleep'), self.assertLogs('celery.beat', level='WARNING'):
+            self.assertEqual(client.ping(), 'PONG')
+
+        self.assertEqual(self.redis.ping.call_count, 3)
+
+    def test_raises_the_redis_error_once_the_period_is_over(self):
+        with self.assertRaises(ConnectionError):
+            self.client(0, ConnectionError, 'PONG').ping()
+
+    def test_does_not_retry_other_errors(self):
+        with self.assertRaises(ResponseError):
+            self.client(-1, ResponseError, 'PONG').ping()
 
 
 class InheritedBrokerOptionsRedBeatCase(AppCase):

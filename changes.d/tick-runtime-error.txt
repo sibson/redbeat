@@ -1,0 +1,2 @@
+bugfix, beat logs a `RuntimeError` that ends a tick early at ERROR instead of
+DEBUG. Entries after the one that failed are not sent in that tick

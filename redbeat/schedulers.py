@@ -630,18 +630,25 @@ class RedBeatScheduler(Scheduler):
             redis_key = self.Entry.generate_key(self.app, name)
 
             try:
-                redis_entry = self.Entry.from_key(redis_key, app=self.app)
                 entry = self._maybe_entry(name, entry)
-                entry.last_run_at = (
-                    redis_entry.last_run_at
-                )  # update definition while preserving last_run_at
+                if entry.schedule is None:
+                    raise ValueError('it has no schedule')
+            except Exception as exc:
+                logger.error(ADD_ENTRY_ERROR, name, exc, entry)
+                continue
+
+            try:
+                entry.last_run_at = self.Entry.from_key(redis_key, app=self.app).last_run_at
             except KeyError:
-                try:
-                    entry = self._maybe_entry(name, entry)
-                except Exception as exc:
-                    logger.error(ADD_ENTRY_ERROR, name, exc, entry)
-                    continue
-            entry.save()  # store into redis
+                pass
+
+            try:
+                entry.save()
+            except (redis.exceptions.RedisError, redis.exceptions.RedisClusterException):
+                raise
+            except Exception as exc:
+                logger.error(ADD_ENTRY_ERROR, name, exc, entry)
+                continue
             logger.debug("beat: Stored entry: %s", entry)
 
     def reserve(self, entry):
@@ -724,7 +731,7 @@ class RedBeatScheduler(Scheduler):
                 if next_time_to_run:
                     remaining_times.append(next_time_to_run)
         except RuntimeError:
-            logger.debug('beat: RuntimeError', exc_info=True)
+            logger.exception('beat: Tick ended early; the remaining due tasks were not sent')
 
         return min(remaining_times + [self.max_interval])
 
