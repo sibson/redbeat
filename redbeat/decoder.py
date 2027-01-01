@@ -1,7 +1,8 @@
 import calendar
 import json
 import zoneinfo
-from datetime import datetime, timedelta, timezone
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Protocol, cast
 
 from celery.schedules import crontab, schedule
@@ -16,6 +17,8 @@ class CrontabFields(Protocol):
     _orig_day_of_week: object
     _orig_day_of_month: object
     _orig_month_of_year: object
+    nowfun: Callable[[], datetime] | None
+    tz: tzinfo
 
 
 class IntervalFields(Protocol):
@@ -37,6 +40,13 @@ def from_timestamp(seconds: float, tz_minutes: float = 0) -> datetime:
     """convert seconds since the epoch to an UTC aware datetime"""
     tz = timezone(timedelta(minutes=tz_minutes)) if tz_minutes else timezone.utc
     return datetime.fromtimestamp(seconds, tz=tz)
+
+
+def same_offsets_for_a_year(start: datetime, tz: tzinfo) -> bool:
+    days = (start.astimezone(timezone.utc) + timedelta(days=n) for n in range(366))
+    return all(
+        day.astimezone(start.tzinfo).utcoffset() == day.astimezone(tz).utcoffset() for day in days
+    )
 
 
 class RedBeatJSONDecoder(json.JSONDecoder):
@@ -107,6 +117,13 @@ class RedBeatJSONEncoder(json.JSONEncoder):
 
         if isinstance(obj, crontab):
             fields = cast(CrontabFields, obj)
+            now = fields.nowfun() if fields.nowfun else None
+            # Celery reads a naive now as UTC and converts it to the app timezone
+            if now and now.tzinfo and not same_offsets_for_a_year(now, fields.tz):
+                raise ValueError(
+                    'RedBeat does not store the nowfun of a crontab, so %r would run in the '
+                    'app timezone %s, not in %s' % (obj, fields.tz, now.tzinfo)
+                )
             return {
                 '__type__': 'crontab',
                 'minute': fields._orig_minute,

@@ -120,6 +120,15 @@ class test_RedBeatEntry(RedBeatCase):
         self.assertIsInstance(e.schedule, schedule)
         self.assertEqual(e.schedule.run_every, timedelta(seconds=30))
 
+    def test_save_stores_nothing_for_a_crontab_in_another_timezone(self):
+        now = datetime(2027, 1, 4, tzinfo=ZoneInfo('America/New_York'))
+        e = self.create_entry(s=crontab(hour=10, nowfun=lambda: now))
+
+        with self.assertRaises(ValueError):
+            e.save()
+
+        self.assertEqual(self.app.redbeat_redis.keys(), [])
+
     def test_assigned_crontab_is_saved(self):
         e = self.create_entry().save()
         e.schedule = crontab(minute='*/2')

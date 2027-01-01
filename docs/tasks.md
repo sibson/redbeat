@@ -27,7 +27,9 @@ entry.save()
 
 RedBeat stores interval, crontab and `redbeat.schedules.rrule` schedules.
 Any other schedule (`solar`, for one) raises `TypeError` in `save()`, and a
-schedule's `nowfun` is not stored.
+schedule's `nowfun` is not stored. A crontab always runs in the app's
+`timezone`, so `save()` raises `ValueError` when its `nowfun` returns times in
+a different one. In `beat_schedule`, such an entry stops beat at startup.
 
 Alternatively, you can insert directly into Redis by creating a new hash with
 a key of `<redbeat_key_prefix>task-name` (`redbeat:task-name` by default).

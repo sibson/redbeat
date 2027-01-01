@@ -1,0 +1,4 @@
+bugfix, saving a crontab whose `nowfun` returns times in a timezone other than
+the app's raises `ValueError`, instead of running it in the app timezone after
+its first run. In `beat_schedule` this stops beat at startup: remove the
+`nowfun` and write the crontab in the app timezone
