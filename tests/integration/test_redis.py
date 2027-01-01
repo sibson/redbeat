@@ -157,6 +157,7 @@ class test_sentinel(RealRedisBehaviour, TestCase):
     def config(self):
         return {
             'redbeat_redis_url': 'redis-sentinel://',
+            'redbeat_redis_use_ssl': False,
             'redbeat_redis_options': {
                 'sentinels': [host_port(SENTINEL)],
                 'service_name': 'redbeat-it',
@@ -171,6 +172,7 @@ class test_cluster_url(RealRedisBehaviour, TestCase):
         host, port = host_port(CLUSTER_NODE)
         return {
             'redbeat_redis_url': 'redis-cluster://',
+            'redbeat_redis_use_ssl': False,
             'redbeat_redis_options': {'startup_nodes': [{'host': host, 'port': port}]},
         }
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "celery-redbeat"
-version = "2.5.0.dev0"
+version = "2.6.0.dev0"
 description = "A Celery Beat Scheduler using Redis for persistent storage"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -29,9 +29,10 @@ classifiers = [
 ]
 dependencies = [
     "redis>=4.5",
-    "celery>=5.0",
+    "celery>=5.5.2",
     "python-dateutil",
     "tenacity",
+    "tzdata",
 ]
 
 [project.optional-dependencies]
@@ -46,12 +47,25 @@ Homepage = "https://github.com/sibson/redbeat"
 [dependency-groups]
 dev = [
     "pytz",
-    "black",
-    "flake8",
-    "flake8-black",
-    "flake8-isort",
+    "ruff",
     "fakeredis[lua]>=2.27.0",
+    "mypy",
+    "celery-types",
+    "types-python-dateutil",
 ]
+
+[tool.mypy]
+packages = ["redbeat"]
+python_version = "3.11"
+warn_unused_ignores = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+module = [
+    "redbeat.checks",
+    "redbeat.decoder",
+]
+disallow_untyped_defs = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["redbeat"]
@@ -69,10 +83,11 @@ include = [
     "pyproject.toml",
 ]
 
-[tool.black]
+[tool.ruff]
 line-length = 100
-target_version = ['py311']
-skip-string-normalization = true
 
-[tool.isort]
-profile = "hug"
+[tool.ruff.format]
+quote-style = "preserve"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]

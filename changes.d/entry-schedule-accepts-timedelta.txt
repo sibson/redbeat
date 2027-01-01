@@ -1,2 +1,0 @@
-bugfix, `RedBeatSchedulerEntry.schedule` can be assigned a number of seconds
-or a `timedelta`

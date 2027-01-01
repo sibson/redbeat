@@ -35,8 +35,8 @@ definition and metadata.
 - **Stored JSON is a wire format.** Other languages write these hashes.
   Field names, `__type__` tags and the decoder's required fields (`every` and
   `relative` for an interval) cannot change without a migration. Adding a
-  field to `definition` or `meta` breaks older beats: they pass it to the entry
-  constructor, which raises `TypeError`, and beat exits.
+  field to `definition` or `meta` breaks older beats: the entry constructor
+  rejects it, so they skip the entry, and beats up to 2.5.0 exit.
 - **Do not add an expiry to any key but the lock.** The eviction check
   accepts `volatile-*` policies on that basis
   ([Redis requirements](config.md#redis-requirements)).
@@ -58,17 +58,23 @@ definition and metadata.
 | `redbeat::statics` | set | Names of entries that came from `beat_schedule` at the last startup. |
 | `redbeat::lock` | string | Lock token, TTL `redbeat_lock_timeout`. |
 
-A bad hash another program wrote fails by exception type:
+One bad hash must not stop the other tasks:
 
-- A `KeyError` anywhere in loading, including a missing hash or a decoder
-  missing a required field such as an interval without `relative`, is
-  treated as an evicted hash: logged at ERROR, the member is removed from
-  the sorted set, and any hash stays. Only a tick that loads the member does
-  this, so a `-1` member is never removed.
-- Any other exception (a definition field the constructor rejects, invalid
-  JSON) propagates out of `tick()`, which catches only `RuntimeError`. Celery's
-  `Service.start` catches only `SystemExit` and `KeyboardInterrupt`, so beat
-  exits, and exits again on every restart until the hash is fixed.
+- **Missing**, or without a `definition`: `from_key()` raises `KeyError`. The
+  tick treats it as evicted: it logs at ERROR and removes the member from the
+  sorted set. Only a tick that loads the member does this, so a `-1` member is
+  never removed.
+- **Invalid**, usually written by another program: `from_key()` raises
+  `ValueError`. Each tick that loads the entry logs its key at ERROR and skips
+  it, as it does when `is_due()` raises. The hash and the member stay, so the
+  entry runs again once its hash is fixed.
+- **Invalid, under a `beat_schedule` name**: startup logs it and writes the
+  definition from `beat_schedule`, scored like a new entry. An invalid `meta`
+  stays, so the entry is skipped until `meta` is fixed or deleted.
+
+Redis errors while loading propagate out of `tick()`, which catches only
+`RuntimeError`. Celery's `Service.start` catches only `SystemExit` and
+`KeyboardInterrupt`, so beat exits.
 
 ## Due time and score
 
@@ -140,7 +146,7 @@ sequenceDiagram
         end
     end
     S->>R: one pipeline: members scored 0..now, plus the next within max_interval
-    S->>R: one pipeline: every member's hash, a missing one is read again, KeyError → ZREM
+    S->>R: one pipeline: every member's hash, missing → read again, then ZREM, invalid → skip
     loop each loaded entry that is_due()
         S->>R: reserve(): next() writes meta and score
         S->>Q: publish, a failure is logged and the entry stays advanced
@@ -197,6 +203,10 @@ Backend choice is in `get_redis()`; user setup is in
 [Sentinel support](config.md#sentinel-support) and
 [Redis Cluster support](config.md#redis-cluster-support).
 
+- Sentinel and `redis-cluster://` URLs do not say whether to use TLS, so
+  `get_redis()` raises `ImproperlyConfigured` unless `redbeat_redis_use_ssl` is
+  set. There is no TLS default because trying TLS on a server without it can hang
+  rather than fail.
 - Every client `get_redis()` builds must set `decode_responses=True`:
   members and statics are compared as `str` with `beat_schedule` names.
 - `retry_period` wraps only direct method calls in `RetryingConnection`.

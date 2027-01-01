@@ -10,7 +10,9 @@ setup:
 	uv sync
 
 lint:
-	uv run flake8 redbeat tests
+	uv run ruff check .
+	uv run ruff format --check .
+	uv run mypy
 
 build:
 	uv build

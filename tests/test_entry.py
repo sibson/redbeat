@@ -3,6 +3,8 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
+from celery import current_app
+from celery.contrib.testing.app import TestApp
 from celery.schedules import crontab, schedule
 from celery.utils.time import maybe_make_aware
 
@@ -59,6 +61,44 @@ class test_RedBeatEntry(RedBeatCase):
         loaded = RedBeatSchedulerEntry.from_name('by-name', app=self.app)
         self.assertEqual(initial.key, loaded.key)
         self.assertEqual(initial.task, loaded.task)
+
+    def make_app_current(self):
+        self.addCleanup(current_app._get_current_object().set_current)
+        self.app.set_current()
+
+    def test_entry_without_an_app_uses_the_current_app(self):
+        self.make_app_current()
+        redis = self.app.redbeat_redis
+
+        saved = RedBeatSchedulerEntry('no-app', 'tasks.test', schedule(run_every=60)).save()
+        schedule_key = self.app.redbeat_conf.schedule_key
+        self.assertEqual(redis.zscore(schedule_key, saved.key), saved.score)
+
+        loaded = RedBeatSchedulerEntry.from_name('no-app')
+        self.assertEqual(loaded.rank, 0)
+        self.assertEqual(loaded.next().total_run_count, 1)
+        loaded.reschedule()
+        self.assertEqual(redis.zscore(schedule_key, loaded.key), loaded.score)
+
+        loaded.delete()
+        self.assertIsNone(redis.zscore(schedule_key, loaded.key))
+
+    def test_entry_without_an_app_or_schedule_can_be_deleted(self):
+        self.make_app_current()
+        saved = self.create_entry(name='no-app').save()
+
+        RedBeatSchedulerEntry('no-app').delete()
+
+        self.assertFalse(self.app.redbeat_redis.exists(saved.key))
+
+    def test_entry_without_an_app_keeps_the_app_it_was_created_under(self):
+        self.make_app_current()
+        entry = RedBeatSchedulerEntry('no-app', 'tasks.test', schedule(run_every=60))
+
+        TestApp().set_current()
+
+        self.assertIs(entry.app, self.app)
+        self.assertIs(entry.schedule.app, self.app)
 
     def test_from_name_nonexistent(self):
         with self.assertRaises(KeyError):

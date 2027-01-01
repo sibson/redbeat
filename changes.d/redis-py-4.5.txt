@@ -1,1 +1,0 @@
-build, require redis-py 4.5 or later, up from 3.2

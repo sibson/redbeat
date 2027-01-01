@@ -1,2 +1,0 @@
-doc, explain how to route tasks that are not registered in the beat
-process, fixes #159

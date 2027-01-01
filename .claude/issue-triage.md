@@ -35,7 +35,7 @@ Cite it by line when history is shallow: `CHANGES.txt:67`.
 
 ## Step 4: version dividing lines
 
-The tree supports python >= 3.11 and celery >= 5. A traceback from a version
+The tree supports python >= 3.11 and celery >= 5.5.2. A traceback from a version
 below those floors, or against code that has since been rewritten, is not
 current evidence.
 
@@ -153,7 +153,7 @@ assertion runs.
 ```
 python -m unittest tests.test_issue_NNN -v   # must report expected failure
 python -m unittest discover tests            # everything else still green
-make lint                                    # flake8 + black + isort
+make lint                                    # ruff + mypy
 ```
 
 ## Repro evidence beyond the unit test

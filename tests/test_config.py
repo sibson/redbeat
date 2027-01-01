@@ -1,6 +1,7 @@
 import warnings
 from unittest import mock
 
+from celery import Celery, current_app
 from celery.contrib.testing.app import TestApp
 
 from redbeat.schedulers import RedBeatConfig, get_redis
@@ -13,6 +14,16 @@ class test_RedBeatConfig(AppCase):
 
     def test_app(self):
         self.assertEqual(self.app, self.conf.app)
+
+    def test_app_defaults_to_the_current_app(self):
+        self.addCleanup(current_app._get_current_object().set_current)
+        self.app.set_current()
+        self.app.conf.broker_url = 'redis://current-app/0'
+
+        conf = RedBeatConfig()
+
+        self.assertIs(conf.app, self.app)
+        self.assertEqual(conf.redis_url, 'redis://current-app/0')
 
     def test_lock_timeout(self):
         # the config only has the lock_timeout if it was overidden
@@ -176,7 +187,7 @@ class test_SettingsOfNone(AppCase):
             CELERY_REDBEAT_KEY_PREFIX = None
             CELERY_REDBEAT_LOCK_KEY = None
 
-        self.app = TestApp()
+        self.app = Celery('test', set_as_current=False)
         self.app.config_from_object(Settings, namespace='CELERY')
 
     def test_none_falls_back_like_an_unset_setting(self):

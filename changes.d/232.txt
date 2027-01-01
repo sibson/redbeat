@@ -1,2 +1,0 @@
-feature, `RedBeatSchedulerEntry.from_name(name, app=None)` loads a saved
-entry by its task name, fixes #232

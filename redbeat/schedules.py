@@ -114,6 +114,3 @@ class rrule(schedule):
 
     def __repr__(self):
         return self.RRULE_REPR.format(self)
-
-    def __reduce__(self):
-        return (self.__class__, (self.rrule), None)
