@@ -11,8 +11,10 @@ from redbeat.schedulers import (
     RedBeatScheduler,
     RedBeatSchedulerEntry,
     acquire_distributed_beat_lock,
+    delete_entries,
     ensure_conf,
     get_redis,
+    save_entries,
 )
 
 REDIS_URL = os.environ.get('REDBEAT_TEST_REDIS_URL')
@@ -78,6 +80,21 @@ class RealRedisBehaviour:
         self.assertGreater(
             self.client.zscore(ensure_conf(self.app).schedule_key, saved.key), saved.score
         )
+
+    def test_many_entries_are_saved_and_deleted(self):
+        conf = ensure_conf(self.app)
+        entries = [
+            RedBeatSchedulerEntry(f'many-{i}', 'tasks.many', schedule(60), app=self.app)
+            for i in range(1100)
+        ]
+
+        save_entries(entries)
+        self.assertEqual(self.client.zcard(conf.schedule_key), 1100)
+        self.assertTrue(all(self.client.hexists(entry.key, 'definition') for entry in entries))
+
+        delete_entries(entries)
+        self.assertEqual(self.client.zcard(conf.schedule_key), 0)
+        self.assertFalse(any(self.client.exists(entry.key) for entry in entries))
 
     def test_static_entries_are_installed_and_later_removed(self):
         static = {'static': {'task': 'tasks.static', 'schedule': 60}}

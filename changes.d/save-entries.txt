@@ -1,0 +1,2 @@
+feature, `save_entries()` and `delete_entries()` write many entries in few round
+trips
