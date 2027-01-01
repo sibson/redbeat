@@ -109,8 +109,9 @@ sequenceDiagram
 
 Constructing a scheduler never writes `beat_schedule`: `__init__` forces
 `lazy=True`, and `acquire_distributed_beat_lock` runs `setup_schedule()` once
-it holds the lock. So the startup checks abort before anything is written,
-and a standby leaves the active beat's entries alone until it takes over.
+it holds the lock (or at once when no lock is configured). So the startup
+checks abort before anything is written, and a standby leaves the active
+beat's entries alone until it takes over.
 
 A failed install stops beat before its first tick, the same way a failed
 acquire does ([Lock](#lock)); `close()` then releases the lock.

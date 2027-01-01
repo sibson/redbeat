@@ -9,6 +9,7 @@ import pytz
 from celery.beat import DEFAULT_MAX_INTERVAL, Service
 from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
+from celery.signals import beat_init
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
@@ -1179,8 +1180,8 @@ class test_RedBeatScheduler_setup_schedule_deferred_until_lock(RedBeatCase):
     def test_beat_init_installs_static_schedule_when_lock_disabled(self):
         conf = ensure_conf(self.app)
         conf.schedule = {'task-old': {'task': 'old', 'schedule': mocked_schedule(60)}}
+        conf.lock_key = None
         scheduler = RedBeatScheduler(app=self.app, lazy=False)
-        scheduler.lock_key = None
 
         acquire_distributed_beat_lock(Mock(scheduler=scheduler))
 
@@ -1207,8 +1208,6 @@ class test_RedBeatScheduler_setup_schedule_deferred_until_lock(RedBeatCase):
 
     def test_service_defers_schedule_until_beat_init(self):
         # Service.start() resolves .scheduler before it sends beat_init
-        from celery.signals import beat_init
-
         conf = ensure_conf(self.app)
         conf.schedule = {'task-old': {'task': 'old', 'schedule': mocked_schedule(60)}}
 
