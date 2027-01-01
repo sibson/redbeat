@@ -2,6 +2,7 @@ import copy
 from datetime import datetime, timedelta
 from unittest import TestCase
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from celery.utils.time import timezone
 
@@ -89,3 +90,50 @@ class test_rrule_copy(TestCase):
 
         self.assertIsNot(copied, original)
         self.assertEqual(list(copied.rrule), list(original.rrule))
+
+
+class test_rrule_near(TestCase):
+    def assert_same_next_run(self, when, freq, **kwargs):
+        r = rrule(freq, **kwargs)
+        near = r._rrule_near(when)
+        self.assertIsNot(near, r.rrule)
+        self.assertEqual(near.after(when), r.rrule.after(when))
+
+    def test_keeps_the_phase_of_the_interval(self):
+        dtstart = datetime(2026, 1, 1, 0, 0, 7, tzinfo=timezone.utc)
+        when = datetime(2026, 1, 20, 12, 34, 56, tzinfo=timezone.utc)
+        self.assert_same_next_run(when, 'SECONDLY', dtstart=dtstart, interval=7001)
+        self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart, interval=7)
+        self.assert_same_next_run(when, 'HOURLY', dtstart=dtstart, interval=5)
+        self.assert_same_next_run(when, 'DAILY', dtstart=dtstart, interval=3)
+        dtstart -= timedelta(weeks=20)
+        self.assert_same_next_run(when, 'WEEKLY', dtstart=dtstart, interval=2)
+
+    def test_keeps_filters_and_until(self):
+        dtstart = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        when = datetime(2026, 1, 20, 12, 34, 56, tzinfo=timezone.utc)
+        self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart, byhour=[3], byweekday=[4])
+        self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart, until=when)
+
+    def test_same_next_run_after_the_clocks_go_forward(self):
+        toronto = ZoneInfo('America/Toronto')
+        dtstart = datetime(2026, 3, 1, tzinfo=toronto)
+        # 02:30 does not exist that day and is read as 03:30
+        when = datetime(2026, 3, 8, 3, 5, tzinfo=toronto).astimezone(timezone.utc)
+        self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart)
+
+    def test_same_next_run_after_a_three_hour_clock_change(self):
+        dtstart = datetime(2022, 9, 20, tzinfo=ZoneInfo('Antarctica/Casey'))
+        when = datetime(2022, 10, 1, 16, 31, tzinfo=timezone.utc)
+        self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart)
+
+    def test_keeps_bysetpos_when_dtstart_is_midweek(self):
+        dtstart = datetime(2025, 12, 13, 9, tzinfo=timezone.utc)
+        when = datetime(2026, 3, 28, 23, tzinfo=timezone.utc)
+        self.assert_same_next_run(
+            when, 'WEEKLY', dtstart=dtstart, byweekday=[0, 1, 4, 6], bysetpos=1
+        )
+
+    def test_a_rule_with_a_count_is_not_moved(self):
+        r = rrule('MINUTELY', dtstart=datetime(2026, 1, 1, tzinfo=timezone.utc), count=5)
+        self.assertIs(r._rrule_near(datetime(2026, 2, 1, tzinfo=timezone.utc)), r.rrule)
