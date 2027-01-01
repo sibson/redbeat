@@ -73,6 +73,11 @@ For new and changed code.
 - Catch the narrowest exception that fits, and never let a failure pass
   silently.
 
+# Landing Changes
+
+Work lands by pull request: push the branch and open one without asking.
+Merging is the maintainer's call.
+
 # Release Process
 
 Release only through the steps in `DEVELOP.md`. Never pick the release
