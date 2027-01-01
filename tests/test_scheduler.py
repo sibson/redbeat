@@ -237,9 +237,9 @@ class test_invalid_hash(RedBeatSchedulerTestBase):
     def test_redis_error_while_loading_is_raised(self):
         key = self.store()
 
-        with patch('redis.client.Pipeline.execute', side_effect=ConnectionError):
+        with patch('redis.client.Pipeline.execute', side_effect=[([key], []), ConnectionError]):
             with self.assertRaises(ConnectionError):
-                RedBeatSchedulerEntry.from_key(key, app=self.app)
+                self.s.tick()
 
     def update_static_entry(self):
         with self.assertLogs('celery.beat', level='ERROR'):
