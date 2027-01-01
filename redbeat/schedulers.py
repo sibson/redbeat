@@ -461,6 +461,10 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         if not definition:
             raise KeyError(key)
 
+        return cls.from_hash(definition, meta, app=app, key=key)
+
+    @classmethod
+    def from_hash(cls, definition, meta, app=None, key=None):
         try:
             definition = cls.decode_definition(definition)
             meta = cls.decode_meta(meta)
@@ -517,7 +521,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
     def rank(self):
         return get_redis(self.app).zrank(self.app.redbeat_conf.schedule_key, self.key)
 
-    def save(self):
+    def _queue_save(self, pipe):
         definition = {
             'name': self.name,
             'task': self.task,
@@ -530,10 +534,13 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         meta = {
             'last_run_at': self.last_run_at,
         }
+        pipe.hset(self.key, 'definition', json.dumps(definition, cls=RedBeatJSONEncoder))
+        pipe.hsetnx(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
+        pipe.zadd(self.app.redbeat_conf.schedule_key, {self.key: self.score})
+
+    def save(self):
         with get_redis(self.app).pipeline() as pipe:
-            pipe.hset(self.key, 'definition', json.dumps(definition, cls=RedBeatJSONEncoder))
-            pipe.hsetnx(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
-            pipe.zadd(self.app.redbeat_conf.schedule_key, {self.key: self.score})
+            self._queue_save(pipe)
             pipe.execute()
 
         return self
@@ -616,12 +623,16 @@ class RedBeatScheduler(Scheduler):
         previous = {key for key in client.smembers(conf.statics_key)}
         removed = previous.difference(conf.schedule.keys())
 
-        for name in removed:
-            logger.debug("beat: Removing old static schedule entry '%s'.", name)
-            with client.pipeline() as pipe:
-                RedBeatSchedulerEntry(name, app=self.app).delete()
-                pipe.srem(conf.statics_key, name)
-                pipe.execute()
+        with client.pipeline() as pipe:
+            for name in removed:
+                logger.debug("beat: Removing old static schedule entry '%s'.", name)
+                key = self.Entry.generate_key(self.app, name)
+                pipe.zrem(conf.schedule_key, key)
+                pipe.delete(key)
+            pipe.execute()
+        if removed:
+            # last, so that a failed removal is tried again at the next start
+            client.srem(conf.statics_key, *removed)
 
         # setup static schedule entries
         self.install_default_entries(conf.schedule)
@@ -633,30 +644,43 @@ class RedBeatScheduler(Scheduler):
             client.sadd(conf.statics_key, *conf.schedule.keys())
 
     def update_from_dict(self, dict_):
-        for name, entry in dict_.items():
-            redis_key = self.Entry.generate_key(self.app, name)
+        client = get_redis(self.app)
+        with client.pipeline() as pipe:
+            for name in dict_:
+                pipe.hmget(self.Entry.generate_key(self.app, name), 'definition', 'meta')
+            stored = pipe.execute()
 
-            try:
-                redis_entry = self.Entry.from_key(redis_key, app=self.app)
-                entry = self._maybe_entry(name, entry)
-                entry.last_run_at = (
-                    redis_entry.last_run_at
-                )  # update definition while preserving last_run_at
-            except (KeyError, ValueError) as exc:
-                if isinstance(exc, ValueError):
-                    logger.error('beat: Storing %s from beat_schedule again: %r', redis_key, exc)
+        with client.pipeline() as pipe:
+            for (name, entry), (definition, meta) in zip(dict_.items(), stored):
+                redis_key = self.Entry.generate_key(self.app, name)
+                redis_entry = None
+                if definition:
+                    try:
+                        redis_entry = self.Entry.from_hash(
+                            definition, meta, app=self.app, key=redis_key
+                        )
+                    except ValueError as exc:
+                        logger.error(
+                            'beat: Storing %s from beat_schedule again: %r', redis_key, exc
+                        )
                 try:
                     entry = self._maybe_entry(name, entry)
                 except Exception as exc:
+                    if redis_entry:
+                        raise
                     logger.error(ADD_ENTRY_ERROR, name, exc, entry)
                     continue
-            try:
-                entry.due_at
-            except Exception as exc:
-                logger.error('beat: Ignoring last_run_at stored in %s: %r', redis_key, exc)
-                entry.last_run_at = entry._default_now()
-            entry.save()  # store into redis
-            logger.debug("beat: Stored entry: %s", entry)
+                if redis_entry:
+                    # update definition while preserving last_run_at
+                    entry.last_run_at = redis_entry.last_run_at
+                try:
+                    entry.due_at
+                except Exception as exc:
+                    logger.error('beat: Ignoring last_run_at stored in %s: %r', redis_key, exc)
+                    entry.last_run_at = entry._default_now()
+                entry._queue_save(pipe)
+                logger.debug("beat: Storing entry: %s", entry)
+            pipe.execute()
 
     def reserve(self, entry):
         new_entry = next(entry)

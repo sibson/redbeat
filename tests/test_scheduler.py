@@ -4,7 +4,7 @@ import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta
 from unittest import mock
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytz
 from celery.beat import DEFAULT_MAX_INTERVAL, Service
@@ -18,6 +18,7 @@ from redis.exceptions import ConnectionError
 from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
 
 from redbeat import RedBeatScheduler
+from redbeat.decoder import to_timestamp
 from redbeat.schedulers import (
     RedBeatConfig,
     RedBeatSchedulerEntry,
@@ -260,9 +261,9 @@ class test_invalid_hash(RedBeatSchedulerTestBase):
         self.assertEqual(RedBeatSchedulerEntry.from_key(key, app=self.app).task, 'tasks.fixed')
 
     def test_redis_error_while_storing_a_static_entry_is_raised(self):
-        self.store_raw('{not json')
+        loaded = [['{not json', None]]
 
-        with patch.object(self.s.Entry, 'save', side_effect=[ConnectionError, None]):
+        with patch('redis.client.Pipeline.execute', side_effect=[loaded, ConnectionError]):
             with self.assertRaises(ConnectionError):
                 self.update_static_entry()
 
@@ -387,6 +388,32 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         self.assertNotIn('test', self.s.schedule)
         self.assertNotIn('test', redis.smembers(self.app.redbeat_conf.statics_key))
 
+    def test_removing_static_entries_takes_a_fixed_number_of_round_trips(self):
+        conf = ensure_conf(self.app)
+        conf.schedule = {name: {'task': 'test', 'schedule': 60} for name in 'abc'}
+        self.s.setup_schedule()
+        conf.schedule = {}
+        client = get_redis(self.app)
+
+        with patch.object(client, 'pipeline', wraps=client.pipeline) as pipeline:
+            self.s.setup_schedule()
+
+        # the other two are install_default_entries updating an empty schedule
+        self.assertLessEqual(pipeline.call_count, 3)
+        self.assertEqual(client.keys('*'), [])
+
+    def test_a_failed_removal_is_tried_again_at_the_next_start(self):
+        conf = ensure_conf(self.app)
+        conf.schedule = {'a': {'task': 'test', 'schedule': 60}}
+        self.s.setup_schedule()
+        conf.schedule = {}
+        client = get_redis(self.app)
+
+        with patch.object(client, 'pipeline', side_effect=ConnectionError):
+            self.assertRaises(ConnectionError, self.s.setup_schedule)
+
+        self.assertEqual(client.smembers(conf.statics_key), {'a'})
+
     def test_lock_timeout(self):
         self.assertEqual(self.s.lock_timeout, self.s.max_interval * 5)
 
@@ -398,32 +425,80 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
 
 class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
-    @patch.object(RedBeatSchedulerEntry, "from_key")
-    @patch.object(RedBeatSchedulerEntry, "save")
-    def test_update_from_dict_fetch_redis_entry(
-        self, mock_entry_save: MagicMock, mock_from_key: MagicMock
-    ) -> None:
-        mock_entry_from_redis_key = mock_from_key.return_value
-        mock_entry_from_redis_key.last_run_at = datetime.now()
-
+    def update(self, **entries):
         self.s.update_from_dict(
-            dict_={'task_name': {'task': 'tasks.task_name', 'schedule': timedelta(seconds=30)}}
+            {name: {'task': 'tasks.new', 'schedule': every} for name, every in entries.items()}
         )
 
-        mock_from_key.assert_called_once_with("rb-tests:task_name", app=self.app)
+    def load(self, name):
+        return RedBeatSchedulerEntry.from_name(name, app=self.app)
 
-        mock_entry_save.assert_called_once()
+    def test_new_entries_are_stored(self):
+        self.update(a=30, b=60)
 
-    @patch.object(RedBeatSchedulerEntry, "from_key")
-    @patch.object(RedBeatSchedulerEntry, "save")
-    def test_update_from_dict(self, mock_entry_save: MagicMock, mock_from_key: MagicMock) -> None:
-        mock_from_key.side_effect = [KeyError()]
+        self.assertEqual(self.load('a').schedule, schedule(30))
+        self.assertEqual(self.load('b').schedule, schedule(60))
 
-        self.s.update_from_dict(
-            dict_={'task_name': {'task': 'tasks.task_name', 'schedule': timedelta(seconds=30)}}
-        )
+    def test_an_existing_entry_keeps_its_run_history(self):
+        last_run_at = self.app.now() - timedelta(minutes=5)
+        self.create_entry('a', task='tasks.old', total_run_count=3).save().reschedule(last_run_at)
 
-        mock_entry_save.assert_called_once()
+        self.update(a=3600)
+
+        entry = self.load('a')
+        self.assertEqual(entry.task, 'tasks.new')
+        self.assertEqual(entry.last_run_at, last_run_at)
+        self.assertEqual(entry.total_run_count, 3)
+        conf = ensure_conf(self.app)
+        self.assertEqual(get_redis(self.app).zscore(conf.schedule_key, entry.key), entry.score)
+
+    def assert_counts_as_new(self, meta):
+        entry = self.create_entry('a').save()
+        get_redis(self.app).hset(entry.key, 'meta', meta)
+
+        with self.assertLogs('celery.beat', level='WARNING'):
+            self.update(a=3600)
+
+        conf = ensure_conf(self.app)
+        score = get_redis(self.app).zscore(conf.schedule_key, entry.key)
+        self.assertGreater(score, to_timestamp(self.app.now()) + 3000)
+
+    def test_stored_meta_without_last_run_at_counts_as_a_new_entry(self):
+        self.assert_counts_as_new('{"total_run_count": 3}')
+
+    def test_stored_last_run_at_in_an_unknown_timezone_counts_as_a_new_entry(self):
+        last_run_at = {
+            '__type__': 'datetime', 'year': 2026, 'month': 1, 'day': 1, 'timezone': 'Nowhere/Gone'
+        }  # fmt: skip
+        self.assert_counts_as_new(json.dumps({'last_run_at': last_run_at}))
+
+    def test_an_unreadable_stored_definition_is_overwritten(self):
+        entry = self.create_entry('a').save()
+        get_redis(self.app).hset(entry.key, 'definition', 'not json')
+
+        self.update(a=30)
+
+        self.assertEqual(self.load('a').task, 'tasks.new')
+
+    def test_a_new_entry_that_cannot_be_built_is_logged_and_skipped(self):
+        with self.assertLogs('celery.beat', level='ERROR'):
+            self.update(bad='not a schedule', good=30)
+
+        self.assertEqual(self.load('good').task, 'tasks.new')
+        self.assertRaises(KeyError, self.load, 'bad')
+
+    def test_an_existing_entry_that_cannot_be_built_stops_beat(self):
+        self.create_entry('a').save()
+
+        with self.assertRaises(AttributeError):
+            self.update(a='not a schedule')
+
+    def test_round_trips_do_not_grow_with_the_number_of_entries(self):
+        client = get_redis(self.app)
+        with patch.object(client, 'pipeline', wraps=client.pipeline) as pipeline:
+            self.update(a=30, b=30, c=30)
+
+        self.assertEqual(pipeline.call_count, 2)
 
 
 class NotSentinelRedBeatCase(AppCase):
