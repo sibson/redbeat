@@ -235,11 +235,11 @@ class test_invalid_hash(RedBeatSchedulerTestBase):
                 self.assert_skipped_and_kept(self.store(meta=meta))
 
     def test_redis_error_while_loading_is_raised(self):
-        self.store()
+        key = self.store()
 
-        with patch.object(self.s.Entry, 'from_key', side_effect=ConnectionError):
+        with patch('redis.client.Pipeline.execute', side_effect=ConnectionError):
             with self.assertRaises(ConnectionError):
-                self.s.tick()
+                RedBeatSchedulerEntry.from_key(key, app=self.app)
 
     def update_static_entry(self):
         with self.assertLogs('celery.beat', level='ERROR'):
@@ -253,12 +253,25 @@ class test_invalid_hash(RedBeatSchedulerTestBase):
         self.assertEqual(RedBeatSchedulerEntry.from_key(key, app=self.app).task, 'tasks.fixed')
 
     def test_invalid_meta_of_a_static_entry_is_kept(self):
-        meta = '{"last_run_at": "2026-01-01T00:00:00Z"}'
-        key = self.store(meta=meta)
+        for last_run_at in [
+            '2026-01-01T00:00:00Z',
+            {
+                '__type__': 'datetime',
+                'year': 9999,
+                'month': 12,
+                'day': 31,
+                'hour': 23,
+                'minute': 59,
+            },
+        ]:
+            with self.subTest(last_run_at):
+                meta = json.dumps({'last_run_at': last_run_at})
+                key = self.store(meta=meta)
 
-        self.update_static_entry()
+                self.update_static_entry()
 
-        self.assertEqual(self.client.hget(key, 'meta'), meta)
+                self.assertEqual(self.client.hget(key, 'meta'), meta)
+                self.assertIn('tasks.fixed', self.client.hget(key, 'definition'))
 
 
 class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):

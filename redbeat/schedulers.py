@@ -638,20 +638,21 @@ class RedBeatScheduler(Scheduler):
 
             try:
                 redis_entry = self.Entry.from_key(redis_key, app=self.app)
-                entry = self._maybe_entry(name, entry)
-                entry.last_run_at = (
+                new_entry = self._maybe_entry(name, entry)
+                new_entry.last_run_at = (
                     redis_entry.last_run_at
                 )  # update definition while preserving last_run_at
-            except (KeyError, ValueError) as exc:
-                if isinstance(exc, ValueError):
+                new_entry.save()
+            except (KeyError, OverflowError, ValueError) as exc:
+                if not isinstance(exc, KeyError):
                     logger.error('beat: Storing %s from beat_schedule again: %r', redis_key, exc)
                 try:
-                    entry = self._maybe_entry(name, entry)
+                    new_entry = self._maybe_entry(name, entry)
                 except Exception as exc:
                     logger.error(ADD_ENTRY_ERROR, name, exc, entry)
                     continue
-            entry.save()  # store into redis
-            logger.debug("beat: Stored entry: %s", entry)
+                new_entry.save()
+            logger.debug("beat: Stored entry: %s", new_entry)
 
     def reserve(self, entry):
         new_entry = next(entry)

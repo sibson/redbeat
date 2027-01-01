@@ -69,8 +69,8 @@ One bad hash must not stop the other tasks:
   it, as it does when `is_due()` raises. The hash and the member stay, so the
   entry runs again once its hash is fixed.
 - **Invalid, under a `beat_schedule` name**: startup logs it and writes the
-  definition from `beat_schedule`. An invalid `meta` stays, so the entry is
-  skipped until `meta` is fixed or deleted.
+  definition from `beat_schedule`, scored like a new entry. An invalid `meta`
+  stays, so the entry is skipped until `meta` is fixed or deleted.
 
 Redis errors while loading propagate out of `tick()`, which catches only
 `RuntimeError`. Celery's `Service.start` catches only `SystemExit` and
