@@ -18,7 +18,6 @@ class CrontabFields(Protocol):
     _orig_day_of_month: object
     _orig_month_of_year: object
     nowfun: object
-    tz: tzinfo
 
 
 class IntervalFields(Protocol):
@@ -117,14 +116,15 @@ class RedBeatJSONEncoder(json.JSONEncoder):
 
         if isinstance(obj, crontab):
             fields = cast(CrontabFields, obj)
+            app_tz = obj.app.timezone
             # Celery before 5.6 uses LocalTimezone for host local time, and its
             # offsets are wrong west of UTC, so nothing can be compared with it
-            if fields.nowfun and not isinstance(fields.tz, LocalTimezone):
+            if fields.nowfun and not isinstance(app_tz, LocalTimezone):
                 now = obj.maybe_make_aware(obj.now())
-                if not same_offsets_for_a_year(now, fields.tz):
+                if not same_offsets_for_a_year(now, app_tz):
                     raise ValueError(
                         'RedBeat does not store the nowfun of a crontab, so %r would run in '
-                        'the app timezone %s, not in %s' % (obj, fields.tz, now.tzinfo)
+                        'the app timezone %s, not in %s' % (obj, app_tz, now.tzinfo)
                     )
             return {
                 '__type__': 'crontab',

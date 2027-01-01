@@ -144,6 +144,13 @@ class RedBeatJSONEncoderTestCase(JSONTestCase):
         with self.assertRaisesRegex(ValueError, 'Europe/London'):
             self.dumps(self.crontab_in(zoneinfo.ZoneInfo('Europe/London')))
 
+    def test_crontab_with_its_own_tz_is_refused(self):
+        c = self.crontab_in(zoneinfo.ZoneInfo('America/New_York'))
+        c.tz = c.now().tzinfo
+
+        with self.assertRaisesRegex(ValueError, 'America/New_York'):
+            self.dumps(c)
+
     def test_crontab_in_another_name_for_the_app_timezone(self):
         c = self.crontab_in(zoneinfo.ZoneInfo('Etc/UTC'))
         self.assertEqual(self.dumps(c), json.dumps(self.crontab()))
