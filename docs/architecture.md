@@ -159,6 +159,12 @@ only its reply was lost, the entry is advanced and that run is skipped, as after
 a failed publish. If Redis is still down, extending the lock or loading the
 schedule raises and beat exits.
 
+On Redis Cluster the score can land without the meta, because the two keys
+usually live on different nodes ([Connections](#connections)). The entry is then
+still due, but the next tick finds it only if it is the next entry within
+`max_interval`. Otherwise it waits for its new score, or, if that is `-1`, until
+the entry is saved again.
+
 `maybe_due()` can tell the two failures apart because Celery's `apply_async()`
 calls `reserve()` outside its `try` and wraps publish errors in
 `SchedulingError`. An unreachable cluster raises `RedisClusterException`, which
