@@ -1,0 +1,3 @@
+bugfix, an invalid `beat_schedule` entry is logged and skipped even when Redis
+holds an older copy of it, instead of stopping beat at startup. The older copy
+keeps running until you fix or remove the entry

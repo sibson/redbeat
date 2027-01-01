@@ -318,6 +318,24 @@ class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
 
         mock_entry_save.assert_called_once()
 
+    def test_invalid_entry_is_skipped_and_its_stored_copy_kept(self):
+        client = get_redis(self.app)
+        stored = self.create_entry(name='bad').save()
+        before = client.hgetall(stored.key)
+
+        with self.assertLogs('celery.beat', level='ERROR') as cm:
+            self.s.update_from_dict(
+                {
+                    'bad': {'task': 'tasks.bad', 'schedule': 60, 'colour': 'red'},
+                    'good': {'task': 'tasks.good', 'schedule': 60},
+                }
+            )
+
+        self.assertIn("Couldn't add entry 'bad'", cm.output[0])
+        self.assertEqual(client.hgetall(stored.key), before)
+        good = RedBeatSchedulerEntry.from_name('good', app=self.app)
+        self.assertEqual(good.task, 'tasks.good')
+
 
 class NotSentinelRedBeatCase(AppCase):
     config_dict = {
