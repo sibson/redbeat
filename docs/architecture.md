@@ -80,6 +80,10 @@ score is its schedule's next occurrence after now; see [Updating tasks](tasks.md
 what that does to a save over an existing entry. Writing `meta` directly
 leaves the score stale ([Metadata](tasks.md#metadata)).
 
+For a due `relative` interval, `is_due()` returns the wait until the next
+boundary, to match the new score. Celery's `schedule.is_due()` returns the
+full interval, which would keep a late entry late.
+
 A disabled entry is never advanced: once its score passes, beat wakes every
 5 s to reload it. An exhausted schedule's `-1` score keeps it out of every
 tick.

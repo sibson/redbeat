@@ -1,0 +1,4 @@
+bugfix, an interval with `relative=True` that runs late once returns to its
+boundary on the next run instead of staying late. One that is not a whole
+number of minutes, hours or days now always follows Celery's rounding, so 90
+seconds can run every 60, fixes #421

@@ -197,6 +197,32 @@ class test_RedBeatEntry(RedBeatCase):
         self.assertLess(last_run_at, due_at)
         self.assertGreater(due_at, before)
 
+    def is_due_at(self, second, run_every, relative):
+        now = datetime(2021, 9, 1, tzinfo=timezone.utc) + timedelta(seconds=second)
+        s = schedule(run_every=run_every, relative=relative, nowfun=lambda: now)
+        return self.create_entry(s=s, last_run_at=now - timedelta(minutes=5)).is_due()
+
+    def test_late_relative_interval_is_next_due_on_the_boundary(self):
+        self.assertEqual(self.is_due_at(90, run_every=60, relative=True), (True, 30))
+
+    def test_late_interval_is_next_due_a_full_interval_later(self):
+        self.assertEqual(self.is_due_at(90, run_every=60, relative=False), (True, 60))
+
+    def test_relative_interval_below_a_second_keeps_its_interval(self):
+        self.assertEqual(self.is_due_at(90.2, run_every=0.5, relative=True), (True, 0.5))
+
+    def test_custom_relative_schedule_with_a_plain_tuple_and_no_more_runs(self):
+        class last_run(schedule):
+            def remaining_estimate(self, last_run_at):
+                return None
+
+            def is_due(self, last_run_at):
+                return True, 60
+
+        entry = self.create_entry(s=last_run(run_every=60, relative=True))
+
+        self.assertEqual(entry.is_due(), (True, 60))
+
     def test_score(self):
         run_every = 61 * 60
         entry = self.create_entry(run_every=run_every)
@@ -242,6 +268,15 @@ class test_RedBeatEntryDST(RedBeatCase):
         entry = self.create_entry(s=s, last_run_at=last_run_at)
 
         self.assertEqual(entry.due_at, expected)
+
+    def test_late_relative_day_is_next_due_at_local_midnight(self):
+        for day, hours in [(datetime(2026, 3, 29), 22), (datetime(2026, 10, 25), 24)]:
+            with self.subTest(day=day):
+                now = day.replace(hour=1, tzinfo=ZoneInfo('Europe/Paris'))
+                s = schedule(86400, relative=True, nowfun=lambda: now, app=self.app)
+                entry = self.create_entry(s=s, last_run_at=now - timedelta(days=2))
+
+                self.assertEqual(entry.is_due(), (True, hours * 3600))
 
     def test_due_at_when_the_clocks_go_back(self):
         paris = ZoneInfo('Europe/Paris')

@@ -242,6 +242,20 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         self.assertEqual(sleep, 1.0)
         self.app.timezone = pytz.utc
 
+    def test_late_relative_interval_returns_to_the_boundary(self):
+        start = datetime(2030, 1, 1, tzinfo=pytz.utc)
+        elapsed = 0
+        self.app.now = lambda: start + timedelta(seconds=elapsed)
+        self.create_entry(s=schedule(60, relative=True, app=self.app)).save()
+
+        sent = []
+        elapsed = 90
+        with patch.object(self.s, 'send_task', side_effect=lambda *a, **kw: sent.append(elapsed)):
+            for _ in range(3):
+                elapsed += round(self.s.tick())
+
+        self.assertEqual(sent, [90, 120, 180])
+
     def test_due_later_task_never_run(self):
         self.create_entry(s=self.due_later).save()
 
