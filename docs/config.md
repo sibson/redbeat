@@ -204,9 +204,10 @@ Some notes about the configuration:
   8.0, none before that. Set it on older versions, where RedBeat logs a
   warning if it is missing; `None` means no timeout and silences the warning.
   Without a timeout, a master that stops answering but leaves its connections
-  open blocks beat for good, even after Sentinel has promoted another one. Set
-  `retry_period` as well, so that beat retries after a timeout instead of
-  failing.
+  open blocks beat for good, even after Sentinel has promoted another one.
+  With one, beat exits when redis-py's own retries run out, because
+  [`retry_period`](#redbeat_redis_options) does not cover what beat does on
+  every tick. Run beat under systemd, supervisord or similar so it is restarted.
 
 RedBeat also accepts celery's native sentinel URL, so the broker settings
 can be reused as they are:

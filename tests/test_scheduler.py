@@ -13,7 +13,7 @@ from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
 from redis.connection import Connection, SSLConnection
-from redis.exceptions import ConnectionError
+from redis.exceptions import ConnectionError, ResponseError, TimeoutError
 from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
 
 from redbeat import RedBeatScheduler
@@ -377,6 +377,29 @@ class RetryPeriodRedBeatCase(AppCase):
         assert isinstance(redis_client, RetryingConnection)
         self.assertTrue(from_url.called)
         self.assertNotIn('retry_period', from_url.call_args.kwargs)
+
+
+class test_RetryingConnection(unittest.TestCase):
+    def client(self, retry_period, *replies):
+        self.redis = Mock()
+        self.redis.ping.side_effect = replies
+        return RetryingConnection(retry_period, self.redis)
+
+    def test_retries_connection_errors_and_timeouts(self):
+        client = self.client(-1, ConnectionError, TimeoutError, 'PONG')
+
+        with patch('tenacity.nap.time.sleep'), self.assertLogs('celery.beat', level='WARNING'):
+            self.assertEqual(client.ping(), 'PONG')
+
+        self.assertEqual(self.redis.ping.call_count, 3)
+
+    def test_raises_the_redis_error_once_the_period_is_over(self):
+        with self.assertRaises(ConnectionError):
+            self.client(0, ConnectionError, 'PONG').ping()
+
+    def test_does_not_retry_other_errors(self):
+        with self.assertRaises(ResponseError):
+            self.client(-1, ResponseError, 'PONG').ping()
 
 
 class InheritedBrokerOptionsRedBeatCase(AppCase):
