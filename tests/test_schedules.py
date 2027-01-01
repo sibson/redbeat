@@ -122,6 +122,11 @@ class test_rrule_near(TestCase):
         when = datetime(2026, 3, 8, 3, 5, tzinfo=toronto).astimezone(timezone.utc)
         self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart)
 
+    def test_same_next_run_after_a_three_hour_clock_change(self):
+        dtstart = datetime(2022, 9, 20, tzinfo=ZoneInfo('Antarctica/Casey'))
+        when = datetime(2022, 10, 1, 16, 31, tzinfo=timezone.utc)
+        self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart)
+
     def test_keeps_bysetpos_when_dtstart_is_midweek(self):
         dtstart = datetime(2025, 12, 13, 9, tzinfo=timezone.utc)
         when = datetime(2026, 3, 28, 23, tzinfo=timezone.utc)

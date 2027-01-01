@@ -110,8 +110,8 @@ class rrule(schedule):
 
         step = period * self.interval
         wall_time = when.astimezone(self.dtstart.tzinfo).replace(tzinfo=None)
-        # clock changes move wall time by up to two hours
-        elapsed = wall_time - self.dtstart.replace(tzinfo=None) - timedelta(hours=2)
+        # clock changes move wall time by up to three hours
+        elapsed = wall_time - self.dtstart.replace(tzinfo=None) - timedelta(hours=3)
         # bysetpos needs the whole interval before `when`
         steps = elapsed // step - 1
         if steps < 1:
