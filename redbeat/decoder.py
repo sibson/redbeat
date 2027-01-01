@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Protocol, cast
 
 from celery.schedules import crontab, schedule
+from celery.utils.time import LocalTimezone
 from dateutil.rrule import weekday
 
 from .schedules import rrule
@@ -42,6 +43,11 @@ def from_timestamp(seconds: float, tz_minutes: float = 0) -> datetime:
 
 
 def same_offsets_for_a_year(start: datetime, tz: tzinfo) -> bool:
+    # Celery before 5.6 uses this for host local time, and its offsets are
+    # wrong west of UTC, so nothing can be compared with it
+    if isinstance(tz, LocalTimezone):
+        return True
+
     days = (start.astimezone(timezone.utc) + timedelta(days=n) for n in range(366))
     return all(
         day.astimezone(start.tzinfo).utcoffset() == day.astimezone(tz).utcoffset() for day in days

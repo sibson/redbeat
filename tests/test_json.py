@@ -5,6 +5,7 @@ from unittest import TestCase
 
 from celery.contrib.testing.app import TestApp
 from celery.schedules import crontab, schedule
+from celery.utils.time import LocalTimezone
 from dateutil import rrule as dateutil_rrule
 from dateutil.tz import tzutc
 
@@ -134,9 +135,10 @@ class RedBeatJSONEncoderTestCase(JSONTestCase):
         result = self.dumps(c)
         self.assertEqual(result, json.dumps(self.crontab()))
 
-    def crontab_in(self, tz):
+    def crontab_in(self, tz, app_timezone='UTC'):
         now = datetime(2027, 1, 4, tzinfo=tz)
-        return crontab(nowfun=lambda: now, app=TestApp())
+        app = TestApp(config={'timezone': app_timezone})
+        return crontab(nowfun=lambda: now, app=app)
 
     def test_crontab_in_a_timezone_that_differs_only_in_summer_is_refused(self):
         with self.assertRaisesRegex(ValueError, 'Europe/London'):
@@ -148,6 +150,10 @@ class RedBeatJSONEncoderTestCase(JSONTestCase):
 
     def test_crontab_in_the_app_timezone_from_dateutil(self):
         self.assertEqual(self.dumps(self.crontab_in(tzutc())), json.dumps(self.crontab()))
+
+    def test_crontab_is_not_checked_against_celerys_local_timezone(self):
+        c = self.crontab_in(zoneinfo.ZoneInfo('America/New_York'), LocalTimezone())
+        self.assertEqual(self.dumps(c), json.dumps(self.crontab()))
 
     def test_crontab_with_a_naive_nowfun(self):
         c = crontab(nowfun=lambda: datetime(2027, 1, 4), app=TestApp())
