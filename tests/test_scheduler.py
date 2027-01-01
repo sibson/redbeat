@@ -440,6 +440,16 @@ class test_RetryPeriod(RedBeatSchedulerTestBase):
 
         send_task.assert_called_once()
 
+    def test_sigterm_during_startup_does_not_wait_for_redis(self):
+        service = Service(self.app, scheduler_cls=RedBeatScheduler)
+        self.sleep.side_effect = lambda seconds: service.sync()
+        self.drop_connection()
+
+        with self.assertRaises(SystemExit):
+            service.scheduler
+
+        self.sleep.assert_called_once()
+
     def test_close_does_not_wait_for_redis(self):
         self.acquire_lock()
         self.drop_connection()

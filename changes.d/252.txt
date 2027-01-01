@@ -1,4 +1,4 @@
-bugfix, `retry_period` now also covers pipelines and the beat lock, so a dropped
-Redis connection no longer stops beat when it is set. Saving an entry from your
-own code waits in the same way. On Redis Cluster, pipelines still get only
-redis-py's retries, fixes #252
+bugfix, `retry_period` now also covers pipelines and the beat lock, so when it
+is set, beat keeps running through a Redis outage shorter than
+`redbeat_lock_timeout`. Saving an entry from your own code waits in the same
+way. On Redis Cluster, pipelines still get only redis-py's retries, fixes #252

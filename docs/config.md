@@ -38,8 +38,14 @@ no retries, and one dropped connection can stop beat.
 
 - Programs that save entries wait in the same way, so `-1` in a web process
   blocks its requests while Redis is down.
-- Keep it below [`redbeat_lock_timeout`](#redbeat_lock_timeout). A beat that
-  retries for longer can lose its lock to a standby and send a task twice.
+- Beat still exits if its lock is gone when Redis comes back: after an outage
+  longer than [`redbeat_lock_timeout`](#redbeat_lock_timeout), or when Redis
+  restarts without its data. Run beat under a supervisor that restarts it.
+- Keep it below `redbeat_lock_timeout`. A beat that retries for longer can lose
+  its lock to a standby and send a task twice.
+- Before redis-py 8.0, set `socket_timeout` as well. Without it, a server that
+  stops answering but keeps its connections open blocks beat, and nothing is
+  retried.
 - On Redis Cluster, pipelines get only redis-py's own retries.
 
 !!! warning "Deprecated since 2.4.2"

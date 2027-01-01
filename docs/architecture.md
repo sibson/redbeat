@@ -213,9 +213,10 @@ Backend choice is in `get_redis()`; user setup is in
   `Redis.from_url()` and Sentinel do not retry by themselves.
 - `RedisCluster` pipelines are left to redis-py's own retries, whose number
   depends on its version.
-- Releasing the lock is never retried: `close()` first points the lock at the
-  unwrapped client. Celery's SIGTERM handler calls `close()`, which must return
-  while Redis is unreachable.
+- SIGTERM must stop beat while it retries. Celery's handler calls
+  `Service.sync()`, which closes the scheduler, so `close()` points the lock at
+  the unwrapped client before releasing it. During startup `Service` has no
+  scheduler yet and builds a second one in the handler, which exits at once.
 - Pipelines are `MULTI`/`EXEC` on standalone and sentinel clients (redis-py's
   default). On `RedisCluster` they are not transactional, so the hash and
   sorted-set writes of one pipeline can land separately.
