@@ -285,8 +285,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
     def test_entry_disabled_in_the_hash_keeps_its_score(self):
         redis = self.app.redbeat_redis
-        last_run_at = self.app.now() - timedelta(hours=1)
-        entry = self.create_entry(last_run_at=last_run_at).save()
+        entry = self.create_entry(last_run_at=self.app.now() - timedelta(hours=1)).save()
         definition = json.loads(redis.hget(entry.key, 'definition'))
         redis.hset(entry.key, 'definition', json.dumps({**definition, 'enabled': False}))
 

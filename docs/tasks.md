@@ -48,9 +48,10 @@ behind it is dropped when beat next loads it
 The score is the next time the task should run formatted as a UNIX timestamp.
 Beat uses it only to decide when to look at the entry; see
 [Architecture](architecture.md#due-time-and-score). Beat never looks at an entry
-with a negative score, which is what a disabled entry gets from `save()`, or from
-Beat's startup if it is in `beat_schedule`. To enable one directly in Redis, set
-`enabled` in its definition and then repeat the `zadd` above.
+with a negative score, which is what `save()` gives a disabled entry. Beat's
+startup save does the same for a `beat_schedule` entry with `enabled: False`.
+To enable one directly in Redis, set `enabled` in its definition and then repeat
+the `zadd` above.
 
 A task inserted this way has no `last_run_at`, so Beat runs it as soon as it
 looks at the entry, then follows the schedule. To wait for the first occurrence
