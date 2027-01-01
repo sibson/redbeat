@@ -148,6 +148,10 @@ def _sentinel_options_from_url(url: str) -> dict[str, Any]:
 
 def get_redis(app: Celery | None = None) -> Any:
     app = app_or_default(app)
+    client = getattr(app, REDBEAT_REDIS_KEY, None)
+    if client is not None:
+        return client
+
     conf = ensure_conf(app)
     redis_options = dict(conf.redbeat_redis_options)
     retry_period = redis_options.pop('retry_period', None)
@@ -169,78 +173,77 @@ def get_redis(app: Celery | None = None) -> Any:
         connection_options = {}
         skipped_options = passthrough_options
 
-    if not hasattr(app, REDBEAT_REDIS_KEY) or getattr(app, REDBEAT_REDIS_KEY) is None:
-        if conf.redis_use_ssl is None and conf.redis_url.startswith(
-            (*SENTINEL_SCHEMES, 'redis-cluster')
-        ):
-            raise ImproperlyConfigured(
-                'Sentinel and redis-cluster:// URLs do not say whether to use TLS; set '
-                'redbeat_redis_use_ssl = True to connect with TLS, or False to connect without it'
+    if conf.redis_use_ssl is None and conf.redis_url.startswith(
+        (*SENTINEL_SCHEMES, 'redis-cluster')
+    ):
+        raise ImproperlyConfigured(
+            'Sentinel and redis-cluster:// URLs do not say whether to use TLS; set '
+            'redbeat_redis_use_ssl = True to connect with TLS, or False to connect without it'
+        )
+    ssl_options = conf.redis_use_ssl if isinstance(conf.redis_use_ssl, dict) else {}
+    tls = {} if conf.redis_use_ssl in (None, False) else {**ssl_options, 'ssl': True}
+    if redis_options.get('cluster', False):
+        extras = {"decode_responses": True, **passthrough_options}
+        connection: Redis | RedisCluster = RedisCluster.from_url(conf.redis_url, **extras)
+    elif conf.redis_url.startswith(SENTINEL_SCHEMES) and 'sentinels' in redis_options:
+        connection_kwargs: dict[str, Any] = {
+            key: redis_options[key]
+            for key in ('socket_timeout', 'username', 'password', 'credential_provider')
+            if key in redis_options
+        }
+        if 'socket_timeout' not in redis_options and redis.VERSION < (8,):
+            logger.warning(
+                'beat: No socket_timeout is set for Sentinel, and redis-py before 8.0 has '
+                'no default, so RedBeat can hang if the Redis master freezes; set '
+                'socket_timeout in redbeat_redis_options'
             )
-        ssl_options = conf.redis_use_ssl if isinstance(conf.redis_use_ssl, dict) else {}
-        tls = {} if conf.redis_use_ssl in (None, False) else {**ssl_options, 'ssl': True}
-        if redis_options.get('cluster', False):
-            extras = {"decode_responses": True, **passthrough_options}
-            connection: Redis | RedisCluster = RedisCluster.from_url(conf.redis_url, **extras)
-        elif conf.redis_url.startswith(SENTINEL_SCHEMES) and 'sentinels' in redis_options:
-            connection_kwargs: dict[str, Any] = {
-                key: redis_options[key]
-                for key in ('socket_timeout', 'username', 'password', 'credential_provider')
-                if key in redis_options
-            }
-            if 'socket_timeout' not in redis_options and redis.VERSION < (8,):
-                logger.warning(
-                    'beat: No socket_timeout is set for Sentinel, and redis-py before 8.0 has '
-                    'no default, so RedBeat can hang if the Redis master freezes; set '
-                    'socket_timeout in redbeat_redis_options'
-                )
-            sentinel_kwargs = {**tls, **(redis_options.get('sentinel_kwargs') or {})}
-            if 'socket_timeout' in redis_options:
-                sentinel_kwargs.setdefault('socket_timeout', redis_options['socket_timeout'])
+        sentinel_kwargs = {**tls, **(redis_options.get('sentinel_kwargs') or {})}
+        if 'socket_timeout' in redis_options:
+            sentinel_kwargs.setdefault('socket_timeout', redis_options['socket_timeout'])
 
-            sentinel = Sentinel(
-                redis_options['sentinels'],
-                db=redis_options.get('db', 0),
-                decode_responses=True,
-                sentinel_kwargs=sentinel_kwargs,
-                **{**connection_kwargs, **tls},
-            )
-            setattr(app, REDBEAT_SENTINEL_KEY, sentinel)
-            service_name = redis_options.get('service_name') or redis_options.get(
-                'master_name', 'master'
-            )
-            # the pool asks sentinel for the master on every reconnect, so
-            # one client follows a failover
-            connection = sentinel.master_for(service_name, db=redis_options.get('db', 0))
-        elif conf.redis_url.startswith('rediss'):
-            _log_skipped_broker_options(skipped_options)
-            extras = {
-                "decode_responses": True,
-                'ssl_cert_reqs': ssl.CERT_REQUIRED,
-                **ssl_options,
-                **connection_options,
-            }
-            connection = Redis.from_url(conf.redis_url, **extras)
-        elif conf.redis_url.startswith('redis-cluster'):
-            startup_nodes = redis_options.get('startup_nodes')
-            if not startup_nodes:
-                url = url_to_parts(conf.redis_url)
-                startup_nodes = [{"host": url.hostname or "localhost", "port": url.port or 30001}]
-            startup_nodes = [ClusterNode(node["host"], int(node["port"])) for node in startup_nodes]
+        sentinel = Sentinel(
+            redis_options['sentinels'],
+            db=redis_options.get('db', 0),
+            decode_responses=True,
+            sentinel_kwargs=sentinel_kwargs,
+            **{**connection_kwargs, **tls},
+        )
+        setattr(app, REDBEAT_SENTINEL_KEY, sentinel)
+        service_name = redis_options.get('service_name') or redis_options.get(
+            'master_name', 'master'
+        )
+        # the pool asks sentinel for the master on every reconnect, so
+        # one client follows a failover
+        connection = sentinel.master_for(service_name, db=redis_options.get('db', 0))
+    elif conf.redis_url.startswith('rediss'):
+        _log_skipped_broker_options(skipped_options)
+        extras = {
+            "decode_responses": True,
+            'ssl_cert_reqs': ssl.CERT_REQUIRED,
+            **ssl_options,
+            **connection_options,
+        }
+        connection = Redis.from_url(conf.redis_url, **extras)
+    elif conf.redis_url.startswith('redis-cluster'):
+        startup_nodes = redis_options.get('startup_nodes')
+        if not startup_nodes:
+            url = url_to_parts(conf.redis_url)
+            startup_nodes = [{"host": url.hostname or "localhost", "port": url.port or 30001}]
+        startup_nodes = [ClusterNode(node["host"], int(node["port"])) for node in startup_nodes]
 
-            extras = {
-                **ssl_options,
-                **passthrough_options,
-                'ssl': bool(tls),
-                "decode_responses": True,
-            }
-            connection = RedisCluster(startup_nodes=startup_nodes, **extras)
-        else:
-            _log_skipped_broker_options(skipped_options)
-            connection_options.update({"decode_responses": True})
-            connection = Redis.from_url(conf.redis_url, **connection_options)
+        extras = {
+            **ssl_options,
+            **passthrough_options,
+            'ssl': bool(tls),
+            "decode_responses": True,
+        }
+        connection = RedisCluster(startup_nodes=startup_nodes, **extras)
+    else:
+        _log_skipped_broker_options(skipped_options)
+        connection_options.update({"decode_responses": True})
+        connection = Redis.from_url(conf.redis_url, **connection_options)
 
-        _set_redbeat_connect(app, REDBEAT_REDIS_KEY, connection, retry_period)
+    _set_redbeat_connect(app, REDBEAT_REDIS_KEY, connection, retry_period)
 
     return getattr(app, REDBEAT_REDIS_KEY)
 
