@@ -43,11 +43,6 @@ def from_timestamp(seconds: float, tz_minutes: float = 0) -> datetime:
 
 
 def same_offsets_for_a_year(start: datetime, tz: tzinfo) -> bool:
-    # Celery before 5.6 uses this for host local time, and its offsets are
-    # wrong west of UTC, so nothing can be compared with it
-    if isinstance(tz, LocalTimezone):
-        return True
-
     days = (start.astimezone(timezone.utc) + timedelta(days=n) for n in range(366))
     return all(
         day.astimezone(start.tzinfo).utcoffset() == day.astimezone(tz).utcoffset() for day in days
@@ -122,12 +117,15 @@ class RedBeatJSONEncoder(json.JSONEncoder):
 
         if isinstance(obj, crontab):
             fields = cast(CrontabFields, obj)
-            now = obj.maybe_make_aware(obj.now())
-            if fields.nowfun and not same_offsets_for_a_year(now, fields.tz):
-                raise ValueError(
-                    'RedBeat does not store the nowfun of a crontab, so %r would run in the '
-                    'app timezone %s, not in %s' % (obj, fields.tz, now.tzinfo)
-                )
+            # Celery before 5.6 uses LocalTimezone for host local time, and its
+            # offsets are wrong west of UTC, so nothing can be compared with it
+            if fields.nowfun and not isinstance(fields.tz, LocalTimezone):
+                now = obj.maybe_make_aware(obj.now())
+                if not same_offsets_for_a_year(now, fields.tz):
+                    raise ValueError(
+                        'RedBeat does not store the nowfun of a crontab, so %r would run in '
+                        'the app timezone %s, not in %s' % (obj, fields.tz, now.tzinfo)
+                    )
             return {
                 '__type__': 'crontab',
                 'minute': fields._orig_minute,
