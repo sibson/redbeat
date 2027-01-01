@@ -41,9 +41,9 @@ class RealRedisBehaviour:
         acquire_distributed_beat_lock(Mock(scheduler=scheduler))
         return scheduler
 
-    def entry(self, **kwargs):
+    def entry(self, name='tick', **kwargs):
         return RedBeatSchedulerEntry(
-            'tick', 'tasks.tick', schedule(run_every=60), args=[1], app=self.app, **kwargs
+            name, 'tasks.tick', schedule(run_every=60), args=[1], app=self.app, **kwargs
         )
 
     def test_entry_survives_a_round_trip(self):
@@ -78,6 +78,16 @@ class RealRedisBehaviour:
         self.assertGreater(
             self.client.zscore(ensure_conf(self.app).schedule_key, saved.key), saved.score
         )
+
+    def test_tick_sends_due_tasks_stored_in_different_slots(self):
+        for name in ('a', 'b', 'c'):
+            self.entry(name, last_run_at=self.app.now() - timedelta(minutes=5)).save()
+        scheduler = self.locked_scheduler()
+
+        with patch.object(scheduler, 'send_task') as send_task:
+            scheduler.tick()
+
+        self.assertEqual(send_task.call_count, 3)
 
     def test_static_entries_are_installed_and_later_removed(self):
         static = {'static': {'task': 'tasks.static', 'schedule': 60}}

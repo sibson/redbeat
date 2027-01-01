@@ -146,7 +146,7 @@ sequenceDiagram
         end
     end
     S->>R: one pipeline: members scored 0..now, plus the next within max_interval
-    S->>R: load each member's hash, missing → ZREM, invalid → skip
+    S->>R: one pipeline: every member's hash, missing → read again, then ZREM, invalid → skip
     loop each loaded entry that is_due()
         S->>R: reserve(): next() writes meta and score
         S->>Q: publish, a failure is logged and the entry stays advanced

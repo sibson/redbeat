@@ -1,0 +1,3 @@
+feature, each tick loads all due entries in one round trip instead of one per
+entry. An Entry subclass that customises loading for beat overrides the new
+`from_hash()` instead of `from_key()`, fixes #375
