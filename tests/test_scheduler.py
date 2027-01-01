@@ -191,6 +191,7 @@ class test_invalid_hash(RedBeatSchedulerTestBase):
         return self.store_raw(json.dumps(definition), meta)
 
     def store_raw(self, definition, meta='{"last_run_at": null}'):
+        self.client.flushdb()
         key = RedBeatSchedulerEntry.generate_key(self.app, 'bad')
         self.client.hset(key, mapping={'definition': definition, 'meta': meta})
         self.client.zadd(self.schedule_key, {key: 0})
