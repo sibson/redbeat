@@ -241,6 +241,11 @@ class test_invalid_hash(RedBeatSchedulerTestBase):
 
         self.assert_skipped_and_kept(self.store(meta=json.dumps({'last_run_at': when})))
 
+    def test_name_that_does_not_match_the_key_is_skipped_and_kept(self):
+        for name in [None, 'other', 'good']:
+            with self.subTest(name):
+                self.assert_skipped_and_kept(self.store(name=name))
+
     def test_redis_error_while_loading_is_raised(self):
         key = self.store()
 

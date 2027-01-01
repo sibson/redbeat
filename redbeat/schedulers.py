@@ -688,6 +688,8 @@ class RedBeatScheduler(Scheduler):
         for key in due_tasks + maybe_due:
             try:
                 entry = self.Entry.from_key(key, app=self.app)
+                if entry.key != key:
+                    raise ValueError('name %r does not match the key' % entry.name)
             except KeyError:
                 logger.error(
                     'beat: Failed to load %s, removing; its hash is gone, which usually '
