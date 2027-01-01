@@ -372,6 +372,35 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
         self.assertEqual(sleep, 1.0)
 
+    def test_overdue_disabled_entry_does_not_wake_beat(self):
+        last_run_at = self.app.now() - timedelta(hours=1)
+        self.create_entry(last_run_at=last_run_at, enabled=False).save()
+
+        self.assertEqual(self.s.tick(), self.s.max_interval)
+
+    def test_entry_enabled_again_is_sent(self):
+        last_run_at = self.app.now() - timedelta(hours=1)
+        entry = self.create_entry(args=[], last_run_at=last_run_at, enabled=False).save()
+
+        entry.enabled = True
+        entry.save()
+
+        with patch.object(self.s, 'send_task') as send_task:
+            self.s.tick()
+            self.assert_sent(send_task, entry)
+
+    def test_entry_disabled_in_the_hash_keeps_its_score(self):
+        redis = self.app.redbeat_redis
+        entry = self.create_entry(last_run_at=self.app.now() - timedelta(hours=1)).save()
+        definition = json.loads(redis.hget(entry.key, 'definition'))
+        redis.hset(entry.key, 'definition', json.dumps({**definition, 'enabled': False}))
+
+        with patch.object(self.s, 'send_task') as send_task:
+            self.s.tick()
+            self.assertFalse(send_task.called)
+
+        self.assertGreater(redis.zscore(self.app.redbeat_conf.schedule_key, entry.key), 0)
+
     def test_old_static_entries_are_removed(self):
         redis = self.app.redbeat_redis
         schedule = {'test': {'task': 'test', 'schedule': mocked_schedule(42)}}

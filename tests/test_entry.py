@@ -55,6 +55,15 @@ class test_RedBeatEntry(RedBeatCase):
         loaded = RedBeatSchedulerEntry.from_key(ran.key, app=self.app)
         self.assertEqual(loaded.total_run_count, 1)
 
+    def test_reschedule_of_a_stale_disabled_copy_keeps_the_score(self):
+        stale = self.create_entry(enabled=False).save()
+        self.create_entry().save()
+
+        stale.reschedule()
+
+        score = self.app.redbeat_redis.zscore(self.app.redbeat_conf.schedule_key, stale.key)
+        self.assertGreater(score, 0)
+
     def test_from_name(self):
         initial = self.create_entry(name='by-name').save()
 

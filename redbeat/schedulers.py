@@ -508,7 +508,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
     @property
     def score(self):
         """return UTC based UNIX timestamp"""
-        if self.due_at is None:
+        if not self.enabled or self.due_at is None:
             # Scores < zero are ignored on each tick.
             return -1
         return to_timestamp(self.due_at)
@@ -567,7 +567,8 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         }
         with get_redis(self.app).pipeline() as pipe:
             pipe.hset(self.key, 'meta', json.dumps(meta, cls=RedBeatJSONEncoder))
-            pipe.zadd(self.app.redbeat_conf.schedule_key, {self.key: self.score})
+            if self.enabled:
+                pipe.zadd(self.app.redbeat_conf.schedule_key, {self.key: self.score})
             pipe.execute()
 
     def is_due(self):
