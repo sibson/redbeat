@@ -105,18 +105,19 @@ class rrule(schedule):
         dateutil walks every occurrence since dtstart, so old rules get slow.
         """
         period = self.FIXED_PERIODS.get(self.freq)
-        # count and bysetpos count from dtstart, so moving it changes the result
-        if period is None or self.count is not None or self.bysetpos is not None:
+        if period is None or self.count is not None:
             return self.rrule
 
         step = period * self.interval
         wall_time = when.astimezone(self.dtstart.tzinfo).replace(tzinfo=None)
         # clock changes move wall time by up to two hours
         elapsed = wall_time - self.dtstart.replace(tzinfo=None) - timedelta(hours=2)
-        if elapsed < step:
+        # bysetpos needs the whole interval before `when`
+        steps = elapsed // step - 1
+        if steps < 1:
             return self.rrule
 
-        return self.rrule.replace(dtstart=self.dtstart + elapsed // step * step)
+        return self.rrule.replace(dtstart=self.dtstart + steps * step)
 
     def remaining_estimate(self, last_run_at):
         last_run_at = self.maybe_make_aware(last_run_at)

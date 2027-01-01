@@ -106,6 +106,7 @@ class test_rrule_near(TestCase):
         self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart, interval=7)
         self.assert_same_next_run(when, 'HOURLY', dtstart=dtstart, interval=5)
         self.assert_same_next_run(when, 'DAILY', dtstart=dtstart, interval=3)
+        dtstart -= timedelta(weeks=20)
         self.assert_same_next_run(when, 'WEEKLY', dtstart=dtstart, interval=2)
 
     def test_keeps_filters_and_until(self):
@@ -121,8 +122,13 @@ class test_rrule_near(TestCase):
         when = datetime(2026, 3, 8, 3, 5, tzinfo=toronto).astimezone(timezone.utc)
         self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart)
 
-    def test_rules_that_count_from_dtstart_are_not_moved(self):
-        when = datetime(2026, 2, 1, tzinfo=timezone.utc)
-        for kwargs in ({'count': 5}, {'bysetpos': 1, 'byweekday': [0, 4]}):
-            r = rrule('WEEKLY', dtstart=datetime(2025, 1, 1, tzinfo=timezone.utc), **kwargs)
-            self.assertIs(r._rrule_near(when), r.rrule)
+    def test_keeps_bysetpos_when_dtstart_is_midweek(self):
+        dtstart = datetime(2025, 12, 13, 9, tzinfo=timezone.utc)
+        when = datetime(2026, 3, 28, 23, tzinfo=timezone.utc)
+        self.assert_same_next_run(
+            when, 'WEEKLY', dtstart=dtstart, byweekday=[0, 1, 4, 6], bysetpos=1
+        )
+
+    def test_a_rule_with_a_count_is_not_moved(self):
+        r = rrule('MINUTELY', dtstart=datetime(2026, 1, 1, tzinfo=timezone.utc), count=5)
+        self.assertIs(r._rrule_near(datetime(2026, 2, 1, tzinfo=timezone.utc)), r.rrule)
