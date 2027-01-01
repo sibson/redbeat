@@ -32,6 +32,7 @@ dependencies = [
     "celery>=5.5.2",
     "python-dateutil",
     "tenacity",
+    "tzdata",
 ]
 
 [project.optional-dependencies]

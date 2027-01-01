@@ -1,0 +1,3 @@
+bugfix, beat no longer drops entries stored with a timezone name the system does
+not have, such as `US/Eastern` on recent Debian and Ubuntu: RedBeat now installs
+`tzdata`, which kombu 5.7 stopped doing on Linux

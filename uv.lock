@@ -159,6 +159,7 @@ dependencies = [
     { name = "python-dateutil" },
     { name = "redis" },
     { name = "tenacity" },
+    { name = "tzdata" },
 ]
 
 [package.optional-dependencies]
@@ -185,6 +186,7 @@ requires-dist = [
     { name = "python-dateutil" },
     { name = "redis", specifier = ">=4.5" },
     { name = "tenacity" },
+    { name = "tzdata" },
 ]
 provides-extras = ["docs"]
 
