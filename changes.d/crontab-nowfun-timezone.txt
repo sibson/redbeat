@@ -1,0 +1,6 @@
+bugfix, saving a crontab whose `nowfun` returns times in a timezone other than
+the app's, as django-celery-beat's `TzAwareCrontab` does, raises `ValueError`,
+instead of running it in the app timezone after its first run. A fixed offset
+counts as another timezone when the app's zone changes its clocks. In
+`beat_schedule` this stops beat at startup: use a plain `crontab` without
+`nowfun`, written in the app timezone
