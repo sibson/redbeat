@@ -1,0 +1,4 @@
+bugfix, deleting an entry while beat is sending it, or before calling
+`reschedule()` on a loaded copy, no longer leaves a `meta` hash in Redis and a
+false "Failed to load" eviction error in the log. Beat now runs `EVAL` for every
+task it sends, so a Redis ACL must allow it or nothing is sent, fixes #392
