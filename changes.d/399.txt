@@ -1,0 +1,2 @@
+bugfix, beat uses less CPU per due entry because it no longer re-reads the
+Redis options each time it reuses its client, fixes #399

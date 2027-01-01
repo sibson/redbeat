@@ -438,6 +438,12 @@ class NotSentinelRedBeatCase(AppCase):
         redis_client = get_redis(app=self.app)
         assert 'Sentinel' not in str(redis_client.connection_pool)
 
+    def test_existing_client_is_returned_without_reading_the_config(self):
+        client = self.app.redbeat_redis = object()
+
+        self.assertIs(get_redis(app=self.app), client)
+        self.assertFalse(hasattr(self.app, 'redbeat_conf'))
+
 
 class RetryPeriodRedBeatCase(AppCase):
     config_dict = {
