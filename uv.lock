@@ -152,13 +152,14 @@ wheels = [
 
 [[package]]
 name = "celery-redbeat"
-version = "2.5.1.dev0"
+version = "2.6.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "celery" },
     { name = "python-dateutil" },
     { name = "redis" },
     { name = "tenacity" },
+    { name = "tzdata" },
 ]
 
 [package.optional-dependencies]
@@ -179,12 +180,13 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "celery", specifier = ">=5.0" },
+    { name = "celery", specifier = ">=5.5.2" },
     { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6,<2" },
     { name = "mkdocs-material", marker = "extra == 'docs'" },
     { name = "python-dateutil" },
     { name = "redis", specifier = ">=4.5" },
     { name = "tenacity" },
+    { name = "tzdata" },
 ]
 provides-extras = ["docs"]
 

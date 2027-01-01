@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "celery-redbeat"
-version = "2.5.1.dev0"
+version = "2.6.0.dev0"
 description = "A Celery Beat Scheduler using Redis for persistent storage"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -29,9 +29,10 @@ classifiers = [
 ]
 dependencies = [
     "redis>=4.5",
-    "celery>=5.0",
+    "celery>=5.5.2",
     "python-dateutil",
     "tenacity",
+    "tzdata",
 ]
 
 [project.optional-dependencies]

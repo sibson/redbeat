@@ -1,3 +1,23 @@
+2.5.1 (2027-01-01)
+---------------------
+  - bugfix, an entry whose stored definition or metadata is invalid no longer stops
+    beat. Beat logs its key at ERROR and skips it until you fix or delete the hash,
+    and `from_key()` raises `ValueError` for it, fixes #389
+  - bugfix, `copy.copy()` works on an `rrule` schedule instead of raising
+    `TypeError`, fixes #391
+  - bugfix, beat no longer removes an entry from the schedule when it cannot load
+    the entry's time zone; it logs the key at ERROR and skips it, fixes #470
+  - bugfix, `RedBeatConfig()` without an app uses the current Celery app instead
+    of raising `AttributeError`
+  - bugfix, a `RedBeatSchedulerEntry` built or loaded without an app uses the
+    Celery app that is current at that moment in `save()`, `delete()`, `next()`,
+    `reschedule()` and `rank` instead of raising `AttributeError`
+  - bugfix, saving a datetime whose timezone gives no UTC offset raises a ValueError
+    that says so, instead of an AttributeError
+  - bugfix, beat no longer drops entries stored with a standard timezone name that
+    the system's zone files lack, such as `US/Eastern` on recent Debian and Ubuntu:
+    RedBeat now installs `tzdata`, which kombu 5.7 stopped doing on Linux
+
 2.5.0 (2026-12-30)
 ---------------------
   - doc, document how to list every stored entry, fixes #155

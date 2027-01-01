@@ -287,6 +287,8 @@ ADD_ENTRY_ERROR = """\
 Couldn't add entry %r to redis schedule: %r. Contents: %r
 """
 
+SKIP_ENTRY_ERROR = 'beat: Skipping %s until its hash is fixed or deleted: %r'
+
 
 class RedBeatConfig:
     def __init__(self, app: Celery | None = None) -> None:
@@ -460,13 +462,18 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         if not definition:
             raise KeyError(key)
 
-        definition = cls.decode_definition(definition)
-        meta = cls.decode_meta(meta)
-        definition.update(meta)
+        try:
+            definition = cls.decode_definition(definition)
+            meta = cls.decode_meta(meta)
+            definition.update(meta)
 
-        entry = cls(app=app, **definition)
-        # celery.ScheduleEntry sets last_run_at = utcnow(), which is confusing and wrong
-        entry.last_run_at = meta['last_run_at']
+            entry = cls(app=app, **definition)
+            # celery.ScheduleEntry sets last_run_at = utcnow(), which is confusing and wrong
+            entry.last_run_at = meta['last_run_at']
+            if not isinstance(entry.last_run_at, (datetime, type(None))):
+                raise TypeError('last_run_at is not a datetime: %r' % entry.last_run_at)
+        except Exception as exc:
+            raise ValueError('%s has an invalid definition or meta: %r' % (key, exc)) from exc
 
         return entry
 
@@ -637,12 +644,19 @@ class RedBeatScheduler(Scheduler):
                 entry.last_run_at = (
                     redis_entry.last_run_at
                 )  # update definition while preserving last_run_at
-            except KeyError:
+            except (KeyError, ValueError) as exc:
+                if isinstance(exc, ValueError):
+                    logger.error('beat: Storing %s from beat_schedule again: %r', redis_key, exc)
                 try:
                     entry = self._maybe_entry(name, entry)
                 except Exception as exc:
                     logger.error(ADD_ENTRY_ERROR, name, exc, entry)
                     continue
+            try:
+                entry.due_at
+            except Exception as exc:
+                logger.error('beat: Ignoring last_run_at stored in %s: %r', redis_key, exc)
+                entry.last_run_at = entry._default_now()
             entry.save()  # store into redis
             logger.debug("beat: Stored entry: %s", entry)
 
@@ -685,13 +699,20 @@ class RedBeatScheduler(Scheduler):
                 )
                 client.zrem(conf.schedule_key, key)
                 continue
+            except ValueError as exc:
+                logger.error(SKIP_ENTRY_ERROR, key, exc)
+                continue
 
             d[entry.name] = entry
 
         return d
 
     def maybe_due(self, entry, **kwargs):
-        is_due, next_time_to_run = entry.is_due()
+        try:
+            is_due, next_time_to_run = entry.is_due()
+        except Exception as exc:
+            logger.error(SKIP_ENTRY_ERROR, entry.key, exc)
+            return None
 
         if is_due:
             logger.info('Scheduler: Sending due task %s (%s)', entry.name, entry.task)

@@ -1,2 +1,0 @@
-bugfix, saving a datetime whose timezone gives no UTC offset raises a ValueError
-that says so, instead of an AttributeError

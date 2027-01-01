@@ -1,3 +1,4 @@
+import json
 import ssl
 import unittest
 from copy import deepcopy
@@ -8,7 +9,7 @@ from unittest.mock import MagicMock, Mock, patch
 import pytz
 from celery.beat import DEFAULT_MAX_INTERVAL, Service
 from celery.exceptions import ImproperlyConfigured
-from celery.schedules import schedstate, schedule
+from celery.schedules import crontab, schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
@@ -73,9 +74,11 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
         self.assertEqual(self.s.schedule, {})
 
     def test_schedule_includes_current_and_next(self):
+        # scores are whole seconds: a 1s delay can come due if the clock ticks over mid-test
+        due_soon = mocked_schedule(self.s.max_interval / 2)
         due = self.create_entry(name='due', s=due_now).save()
-        up_next = self.create_entry(name='up_next', s=due_next).save()
-        up_next2 = self.create_entry(name='up_next2', s=due_next).save()
+        up_next = self.create_entry(name='up_next', s=due_soon).save()
+        up_next2 = self.create_entry(name='up_next2', s=due_soon).save()
         later = self.create_entry(name='later', s=self.due_later).save()
 
         schedule = self.s.schedule
@@ -174,6 +177,110 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
             RedBeatSchedulerEntry.from_key(
                 RedBeatSchedulerEntry.generate_key(self.app, 'nosuchtask'), app=self.app
             )
+
+
+class test_invalid_hash(RedBeatSchedulerTestBase):
+    interval = {'__type__': 'interval', 'every': 5, 'relative': False}
+
+    def setUp(self):
+        super().setUp()
+        self.s.lock_key = None
+        self.client = get_redis(self.app)
+        self.schedule_key = ensure_conf(self.app).schedule_key
+
+    def store(self, meta='{"last_run_at": null}', **fields):
+        definition = {'name': 'bad', 'task': 'tasks.bad', 'schedule': self.interval, **fields}
+        return self.store_raw(json.dumps(definition), meta)
+
+    def store_raw(self, definition, meta='{"last_run_at": null}'):
+        self.client.flushdb()
+        key = RedBeatSchedulerEntry.generate_key(self.app, 'bad')
+        self.client.hset(key, mapping={'definition': definition, 'meta': meta})
+        self.client.zadd(self.schedule_key, {key: 0})
+        return key
+
+    def assert_skipped_and_kept(self, key):
+        stored = self.client.hgetall(key)
+        overdue = self.app.now() - timedelta(hours=1)
+        good = self.create_entry(name='good', run_every=60, last_run_at=overdue).save()
+
+        with patch.object(self.s, 'send_task') as send_task:
+            with self.assertLogs('celery.beat', level='ERROR') as cm:
+                self.s.tick()
+
+        self.assertEqual([r.args[0] for r in cm.records], [key])
+        self.assertEqual([call.args[0] for call in send_task.call_args_list], [good.task])
+        self.assertEqual(self.client.hgetall(key), stored)
+        self.assertEqual(self.client.zscore(self.schedule_key, key), 0)
+
+    def test_invalid_json_is_skipped_and_kept(self):
+        for definition in ['{not json', '[]', '[' * 200000]:
+            with self.subTest(definition[:9]):
+                self.assert_skipped_and_kept(self.store_raw(definition))
+
+    def test_invalid_definition_is_skipped_and_kept(self):
+        for fields in [
+            {'colour': 'red'},
+            {'args': [{'__type__': 'datetime', 'year': 10**30, 'month': 1, 'day': 1}]},
+            {'schedule': {'__type__': 'interval', 'every': 5}},
+            {'schedule': {'__type__': 'crontab', 'minute': 'x'}},
+            {'schedule': {'__type__': 'rrule', 'freq': 'OFTEN'}},
+            {'schedule': {**self.interval, 'every': '5'}},
+            {'schedule': None},
+        ]:
+            with self.subTest(fields):
+                self.assert_skipped_and_kept(self.store(**fields))
+
+    def test_invalid_meta_is_skipped_and_kept(self):
+        for meta in ['{not json', '{"last_run_at": "2026-01-01T00:00:00Z"}']:
+            with self.subTest(meta):
+                self.assert_skipped_and_kept(self.store(meta=meta))
+
+    def test_unknown_time_zone_is_skipped_and_kept(self):
+        when = {'__type__': 'datetime', 'year': 2026, 'month': 1, 'day': 1, 'timezone': 'No/Zone'}
+
+        self.assert_skipped_and_kept(self.store(meta=json.dumps({'last_run_at': when})))
+
+    def test_redis_error_while_loading_is_raised(self):
+        key = self.store()
+
+        with patch('redis.client.Pipeline.execute', side_effect=[([key], []), ConnectionError]):
+            with self.assertRaises(ConnectionError):
+                self.s.tick()
+
+    def update_static_entry(self, when=60):
+        with self.assertLogs('celery.beat', level='ERROR'):
+            self.s.update_from_dict({'bad': {'task': 'tasks.fixed', 'schedule': when}})
+
+    def test_invalid_definition_is_replaced_from_beat_schedule(self):
+        key = self.store_raw('{not json')
+
+        self.update_static_entry()
+
+        self.assertEqual(RedBeatSchedulerEntry.from_key(key, app=self.app).task, 'tasks.fixed')
+
+    def test_redis_error_while_storing_a_static_entry_is_raised(self):
+        self.store_raw('{not json')
+
+        with patch.object(self.s.Entry, 'save', side_effect=[ConnectionError, None]):
+            with self.assertRaises(ConnectionError):
+                self.update_static_entry()
+
+    def test_invalid_meta_of_a_static_entry_is_kept(self):
+        last_day = {'__type__': 'datetime', 'year': 9999, 'month': 12, 'day': 31, 'hour': 23}
+        for last_run_at, when in [
+            ('2026-01-01T00:00:00Z', 60),
+            (last_day, 86400),
+            (last_day, crontab(0, 0, day_of_month='1')),
+        ]:
+            with self.subTest(last_run_at=last_run_at, when=when):
+                meta = json.dumps({'last_run_at': last_run_at})
+                key = self.store(meta=meta)
+
+                self.update_static_entry(when)
+
+                self.assertEqual(self.client.hget(key, 'meta'), meta)
+                self.assertIn('tasks.fixed', self.client.hget(key, 'definition'))
 
 
 class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
