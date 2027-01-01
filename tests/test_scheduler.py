@@ -13,11 +13,12 @@ from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
 from redis.connection import Connection, SSLConnection
-from redis.exceptions import ConnectionError
+from redis.exceptions import ConnectionError, RedisClusterException
 from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
 
 from redbeat import RedBeatScheduler
 from redbeat.schedulers import (
+    RESERVE_RETRY_DELAY,
     RedBeatConfig,
     RedBeatSchedulerEntry,
     RetryingConnection,
@@ -264,6 +265,73 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
             self.assert_sent(send_task, e)
 
         self.assertEqual(sleep, 1.0)
+
+    def save_overdue_hourly_entry(self):
+        last_run_at = self.app.now() - timedelta(hours=2)
+        return self.create_entry(run_every=3600, last_run_at=last_run_at).save()
+
+    def test_redis_error_while_reserving_is_retried_soon(self):
+        for error in (ConnectionError('reset'), RedisClusterException('unreachable')):
+            with self.subTest(error=type(error).__name__):
+                self.app.redbeat_redis.flushall()
+                self.save_overdue_hourly_entry()
+
+                with patch.object(self.s, 'send_task') as send_task:
+                    with patch.object(self.s, 'reserve', side_effect=error):
+                        with self.assertLogs('celery.beat', level='ERROR') as logs:
+                            sleep = self.s.tick()
+                    send_task.assert_not_called()
+                    self.s.tick()
+                    send_task.assert_called_once()
+
+                self.assertEqual(sleep, RESERVE_RETRY_DELAY)
+                self.assertIn('Could not reserve test', logs.output[0])
+
+    def test_failed_reserve_does_not_delay_a_frequent_entry(self):
+        last_run_at = self.app.now() - timedelta(seconds=2)
+        self.create_entry(run_every=1, last_run_at=last_run_at).save()
+
+        with patch.object(self.s, 'reserve', side_effect=ConnectionError('reset')):
+            with self.assertLogs('celery.beat', level='ERROR'):
+                sleep = self.s.tick()
+
+        self.assertEqual(sleep, 1.0)
+
+    def test_failed_reserve_of_the_last_run_is_retried(self):
+        entry = self.create_entry()
+
+        with patch.object(entry, 'is_due', return_value=schedstate(True, None)):
+            with patch.object(self.s, 'reserve', side_effect=ConnectionError('reset')):
+                with self.assertLogs('celery.beat', level='ERROR'):
+                    delay = self.s.maybe_due(entry)
+
+        self.assertEqual(delay, RESERVE_RETRY_DELAY)
+
+    def test_run_is_skipped_when_only_the_reply_to_reserve_is_lost(self):
+        self.save_overdue_hourly_entry()
+
+        def reserve_then_lose_reply(entry):
+            next(entry)
+            raise ConnectionError('reset')
+
+        with patch.object(self.s, 'send_task') as send_task:
+            with patch.object(self.s, 'reserve', side_effect=reserve_then_lose_reply):
+                with self.assertLogs('celery.beat', level='ERROR'):
+                    self.s.tick()
+            self.s.tick()
+
+        send_task.assert_not_called()
+
+    def test_failed_publish_is_not_retried(self):
+        self.save_overdue_hourly_entry()
+
+        with patch.object(self.s, 'send_task', side_effect=ConnectionError('reset')) as send_task:
+            with self.assertLogs('celery.beat', level='ERROR'):
+                sleep = self.s.tick()
+            self.s.tick()
+
+        self.assertEqual(send_task.call_count, 1)
+        self.assertEqual(sleep, self.s.max_interval)
 
     def test_old_static_entries_are_removed(self):
         redis = self.app.redbeat_redis

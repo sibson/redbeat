@@ -143,11 +143,26 @@ sequenceDiagram
     S->>R: load each member's hash, KeyError → ZREM
     loop each loaded entry that is_due()
         S->>R: reserve(): next() writes meta and score
-        S->>Q: publish, a failure is logged and the entry stays advanced
+        alt Redis error
+            S->>S: log it, publish nothing, wait at most 5 s
+        else reserved
+            S->>Q: publish, a failure is logged and the entry stays advanced
+        end
     end
     S-->>B: min(next wait, max_interval)
     B->>B: sleep
 ```
+
+After a failed reserve the next tick decides from what Redis stored. An entry
+that was not advanced is still due and is tried again. If the write landed and
+only its reply was lost, the entry is advanced and that run is skipped, as after
+a failed publish. If Redis is still down, extending the lock or loading the
+schedule raises and beat exits.
+
+`maybe_due()` can tell the two failures apart because Celery's `apply_async()`
+calls `reserve()` outside its `try` and wraps publish errors in
+`SchedulingError`. An unreachable cluster raises `RedisClusterException`, which
+is not a `RedisError`.
 
 Set `exit_code` for any new reason to stop; leaving it `None` keeps a
 SIGTERM exit at 0.
