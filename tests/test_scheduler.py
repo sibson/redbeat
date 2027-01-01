@@ -13,10 +13,16 @@ from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
 from redis.connection import Connection, SSLConnection
-from redis.exceptions import ConnectionError, ResponseError, TimeoutError
+from redis.exceptions import (
+    ConnectionError,
+    RedisClusterException,
+    ResponseError,
+    TimeoutError,
+)
 from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
 
 from redbeat import RedBeatScheduler
+from redbeat.decoder import to_timestamp
 from redbeat.schedulers import (
     RedBeatConfig,
     RedBeatSchedulerEntry,
@@ -331,19 +337,35 @@ class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
         client = get_redis(self.app)
         stored = self.create_entry(name='bad').save()
         before = client.hgetall(stored.key)
+        good = {'task': 'tasks.good', 'schedule': 60}
 
-        with self.assertLogs('celery.beat', level='ERROR') as cm:
-            self.s.update_from_dict(
-                {
-                    'bad': {'task': 'tasks.bad', 'schedule': 60, 'colour': 'red'},
-                    'good': {'task': 'tasks.good', 'schedule': 60},
-                }
-            )
+        for bad in [{'colour': 'red'}, {'schedule': None}, {'args': [object()]}]:
+            with self.subTest(bad):
+                entry = {'task': 'tasks.bad', 'schedule': 60, **bad}
+                with self.assertLogs('celery.beat', level='ERROR') as cm:
+                    self.s.update_from_dict({'bad': entry, 'good': good})
 
-        self.assertIn("Couldn't add entry 'bad'", cm.output[0])
-        self.assertEqual(client.hgetall(stored.key), before)
-        good = RedBeatSchedulerEntry.from_name('good', app=self.app)
-        self.assertEqual(good.task, 'tasks.good')
+                self.assertIn("Couldn't add entry 'bad'", cm.output[0])
+                self.assertEqual(client.hgetall(stored.key), before)
+                saved = RedBeatSchedulerEntry.from_name('good', app=self.app)
+                self.assertEqual(saved.task, 'tasks.good')
+                saved.delete()
+
+    def test_redis_error_while_saving_an_entry_is_raised(self):
+        for error in (ConnectionError, RedisClusterException):
+            with self.subTest(error.__name__):
+                with patch.object(RedBeatSchedulerEntry, 'save', side_effect=error):
+                    with self.assertRaises(error):
+                        self.s.update_from_dict({'good': {'task': 'tasks.good', 'schedule': 60}})
+
+    def test_overdue_entry_stays_overdue(self):
+        last_run_at = self.app.now() - timedelta(hours=1)
+        stored = self.create_entry(name='late', last_run_at=last_run_at).save()
+
+        self.s.update_from_dict({'late': {'task': 'tasks.late', 'schedule': 60}})
+
+        score = get_redis(self.app).zscore(ensure_conf(self.app).schedule_key, stored.key)
+        self.assertLessEqual(score, to_timestamp(self.app.now()))
 
 
 class NotSentinelRedBeatCase(AppCase):

@@ -640,7 +640,13 @@ class RedBeatScheduler(Scheduler):
             except KeyError:
                 pass
 
-            entry.save()  # store into redis
+            try:
+                entry.save()
+            except (redis.exceptions.RedisError, redis.exceptions.RedisClusterException):
+                raise
+            except Exception as exc:
+                logger.error(ADD_ENTRY_ERROR, name, exc, entry)
+                continue
             logger.debug("beat: Stored entry: %s", entry)
 
     def reserve(self, entry):
