@@ -139,6 +139,9 @@ Pass `last_run_at` explicitly to use a particular timestamp:
 entry.reschedule(last_run_at=app.now())
 ```
 
+The timestamp is converted to UTC. One without a timezone is read as UTC, not as
+local time.
+
 `total_run_count` is kept.
 
 ## Metadata
@@ -163,10 +166,10 @@ The `meta` field of the entry's hash contains a JSON blob as follows:
 }
 ```
 
-`timezone` is a zone name or an offset from UTC in seconds. When the clocks
-go back, a time in the second pass of the repeated hour is stored with its
-offset, not its zone name. Beat converts `last_run_at` to the app timezone when
-it loads the entry.
+RedBeat writes `last_run_at` in UTC. If your application writes it, `timezone`
+can be any zone name or an offset from UTC in seconds, and RedBeat converts the
+time to UTC when it loads the entry. In the hour that repeats when the clocks go
+back, a zone name means the first pass, so write UTC or an offset.
 
 For instance by default `last_run_at` corresponds to when Beat dispatched the task, but depending on queue latency it might not run immediately, but the application could update the metadata with
 the actual run time, allowing intervals to be relative to last execution rather than last dispatch.

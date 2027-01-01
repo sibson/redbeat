@@ -1,0 +1,2 @@
+build, require Celery 5.7.0 or later, which RedBeat needs to keep `last_run_at`
+in UTC, fixes #401

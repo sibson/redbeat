@@ -1,0 +1,4 @@
+feature, `last_run_at` is always in UTC, on an entry and in its stored metadata,
+instead of the app timezone. A custom schedule class that reads the day or hour
+from the `last_run_at` it is given must convert it to the app timezone first,
+#401

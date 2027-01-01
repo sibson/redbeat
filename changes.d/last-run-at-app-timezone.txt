@@ -1,3 +1,2 @@
-bugfix, `from_key()` returns `last_run_at` in the app timezone whatever zone
-it was stored with, so a crontab entry saved with a pytz or fixed-offset
-`last_run_at`, or before `timezone` was changed, compares the right day and hour
+bugfix, a crontab entry saved with a pytz or fixed-offset `last_run_at`, or
+before `timezone` was changed, compares the right day and hour
