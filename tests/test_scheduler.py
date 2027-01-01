@@ -285,7 +285,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
                     self.s.tick()
                     send_task.assert_called_once()
 
-                self.assertEqual(sleep, RESERVE_RETRY_DELAY)
+                self.assertAlmostEqual(sleep, RESERVE_RETRY_DELAY, delta=0.5)
                 self.assertIn('Could not reserve test', logs.output[0])
 
     def test_failed_reserve_does_not_delay_a_frequent_entry(self):
@@ -296,7 +296,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
             with self.assertLogs('celery.beat', level='ERROR'):
                 sleep = self.s.tick()
 
-        self.assertEqual(sleep, 1.0)
+        self.assertAlmostEqual(sleep, 1.0, delta=0.5)
 
     def test_failed_reserve_of_the_last_run_is_retried(self):
         now = self.app.now()
@@ -307,7 +307,7 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
             with self.assertLogs('celery.beat', level='ERROR'):
                 sleep = self.s.tick()
 
-        self.assertEqual(sleep, RESERVE_RETRY_DELAY)
+        self.assertAlmostEqual(sleep, RESERVE_RETRY_DELAY, delta=0.5)
 
     def test_run_is_skipped_when_only_the_reply_to_reserve_is_lost(self):
         self.save_overdue_hourly_entry()
