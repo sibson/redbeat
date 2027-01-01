@@ -29,7 +29,7 @@ RedBeat stores interval, crontab and `redbeat.schedules.rrule` schedules.
 Any other schedule (`solar`, for one) raises `TypeError` in `save()`, and a
 schedule's `nowfun` is not stored. A crontab always runs in the app's
 `timezone`, so `save()` raises `ValueError` when its `nowfun` returns times in
-a different one. A fixed offset, such as `datetime.now().astimezone()` gives,
+a different one, as `TzAwareCrontab` from django-celery-beat does. A fixed offset, such as `datetime.now().astimezone()` gives,
 differs from a zone that changes its clocks. In `beat_schedule`, such an entry
 stops beat at startup. With Celery before 5.6, `enable_utc = False` and no
 `timezone`, nothing is checked.
