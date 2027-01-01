@@ -1,3 +1,4 @@
+import json
 import ssl
 import unittest
 from copy import deepcopy
@@ -174,6 +175,89 @@ class test_RedBeatScheduler_schedule(RedBeatSchedulerTestBase):
             RedBeatSchedulerEntry.from_key(
                 RedBeatSchedulerEntry.generate_key(self.app, 'nosuchtask'), app=self.app
             )
+
+
+class test_invalid_hash(RedBeatSchedulerTestBase):
+    interval = {'__type__': 'interval', 'every': 5, 'relative': False}
+
+    def setUp(self):
+        super().setUp()
+        self.s.lock_key = None
+        self.client = get_redis(self.app)
+        self.schedule_key = ensure_conf(self.app).schedule_key
+
+    def store(self, meta='{"last_run_at": null}', **fields):
+        definition = {'name': 'bad', 'task': 'tasks.bad', 'schedule': self.interval, **fields}
+        return self.store_raw(json.dumps(definition), meta)
+
+    def store_raw(self, definition, meta='{"last_run_at": null}'):
+        key = RedBeatSchedulerEntry.generate_key(self.app, 'bad')
+        self.client.hset(key, mapping={'definition': definition, 'meta': meta})
+        self.client.zadd(self.schedule_key, {key: 0})
+        return key
+
+    def assert_skipped_and_kept(self, key):
+        stored = self.client.hgetall(key)
+        good = self.create_entry(name='good', s=due_now).save()
+
+        with self.assertLogs('celery.beat', level='ERROR') as cm:
+            self.s.tick()
+
+        self.assertEqual([r.args[0] for r in cm.records], [key])
+        self.assertIsNotNone(
+            RedBeatSchedulerEntry.from_key(good.key, app=self.app).last_run_at, 'good did not run'
+        )
+        self.assertEqual(self.client.hgetall(key), stored)
+        self.assertEqual(self.client.zscore(self.schedule_key, key), 0)
+
+    def test_invalid_json_is_skipped_and_kept(self):
+        for definition in ['{not json', '[]', '[' * 200000]:
+            with self.subTest(definition[:9]):
+                self.assert_skipped_and_kept(self.store_raw(definition))
+
+    def test_invalid_definition_is_skipped_and_kept(self):
+        for fields in [
+            {'colour': 'red'},
+            {'args': [{'__type__': 'datetime', 'year': 10**30, 'month': 1, 'day': 1}]},
+            {'schedule': {'__type__': 'interval', 'every': 5}},
+            {'schedule': {'__type__': 'crontab', 'minute': 'x'}},
+            {'schedule': {'__type__': 'rrule', 'freq': 'OFTEN'}},
+            {'schedule': {**self.interval, 'every': '5'}},
+            {'schedule': None},
+        ]:
+            with self.subTest(fields):
+                self.assert_skipped_and_kept(self.store(**fields))
+
+    def test_invalid_meta_is_skipped_and_kept(self):
+        for meta in ['{not json', '{"last_run_at": "2026-01-01T00:00:00Z"}']:
+            with self.subTest(meta):
+                self.assert_skipped_and_kept(self.store(meta=meta))
+
+    def test_redis_error_while_loading_is_raised(self):
+        self.store()
+
+        with patch.object(self.s.Entry, 'from_key', side_effect=ConnectionError):
+            with self.assertRaises(ConnectionError):
+                self.s.tick()
+
+    def update_static_entry(self):
+        with self.assertLogs('celery.beat', level='ERROR'):
+            self.s.update_from_dict({'bad': {'task': 'tasks.fixed', 'schedule': 60}})
+
+    def test_invalid_definition_is_replaced_from_beat_schedule(self):
+        key = self.store_raw('{not json')
+
+        self.update_static_entry()
+
+        self.assertEqual(RedBeatSchedulerEntry.from_key(key, app=self.app).task, 'tasks.fixed')
+
+    def test_invalid_meta_of_a_static_entry_is_kept(self):
+        meta = '{"last_run_at": "2026-01-01T00:00:00Z"}'
+        key = self.store(meta=meta)
+
+        self.update_static_entry()
+
+        self.assertEqual(self.client.hget(key, 'meta'), meta)
 
 
 class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
