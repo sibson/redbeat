@@ -273,14 +273,14 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
 
     def test_entry_enabled_again_is_sent(self):
         last_run_at = self.app.now() - timedelta(hours=1)
-        entry = self.create_entry(last_run_at=last_run_at, enabled=False).save()
+        entry = self.create_entry(args=[], last_run_at=last_run_at, enabled=False).save()
 
         entry.enabled = True
         entry.save()
 
         with patch.object(self.s, 'send_task') as send_task:
             self.s.tick()
-            self.assertTrue(send_task.called)
+            self.assert_sent(send_task, entry)
 
     def test_old_static_entries_are_removed(self):
         redis = self.app.redbeat_redis

@@ -83,12 +83,12 @@ leaves the score stale ([Metadata](tasks.md#metadata)).
 
 A `-1` score keeps disabled entries and exhausted schedules out of every
 tick. Saving an entry as enabled restores its due time, but setting `enabled`
-in the hash alone does not. Each score write uses the writer's own copy of
-`enabled`, so `reschedule()` on a copy loaded while the entry was disabled
-hides an entry enabled since.
+in the hash alone does not. Only `save()`, which also writes `enabled`, may hide
+an entry: `reschedule()` on a disabled entry leaves the score alone, because its
+copy may have been loaded before another program enabled the entry.
 
-A disabled entry can still have a due time as its score, when it was saved by
-RedBeat 2.5.0 or older or disabled directly in the hash. Once that time passes,
+A disabled entry can still have a due time as its score, for example when it
+was saved by RedBeat 2.5.0 or older or disabled directly in the hash. Once that time passes,
 beat wakes every 5 s to reload it until it is saved again. Beat does not
 correct the score itself: the entry could be enabled between the load and the
 write, and the `-1` would then hide it. Programs that set `enabled` only in

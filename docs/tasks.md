@@ -144,7 +144,8 @@ Pass `last_run_at` explicitly to use a particular timestamp:
 entry.reschedule(last_run_at=app.now())
 ```
 
-`total_run_count` is kept.
+`total_run_count` is kept. On a disabled entry only `last_run_at` changes; the
+position is updated when you save the entry as enabled.
 
 ## Metadata
 
