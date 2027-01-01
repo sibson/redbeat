@@ -196,6 +196,27 @@ It is safe to call while Beat runs. It leaves alone:
 To delete a single entry, load it and call `delete()`, which removes both its
 hash and its place in the schedule.
 
+### Ended entries
+
+An `rrule` entry with `count` or `until` stays in Redis after its last run. It
+keeps its hash, and its member in the schedule gets the score `-1`, so Beat
+never loads it again. You can still read its `last_run_at` or give it a new
+schedule. Removing it is up to your application:
+
+```python
+from redbeat import RedBeatSchedulerEntry
+from redbeat.schedulers import ensure_conf, get_redis
+
+conf = ensure_conf(app)
+for key in get_redis(app).zrangebyscore(conf.schedule_key, -1, -1):
+    entry = RedBeatSchedulerEntry.from_key(key, app=app)
+    if entry.enabled and entry.due_at is None:
+        entry.delete()
+```
+
+This keeps disabled entries, even those with no runs left. Beat stores an entry
+defined in `beat_schedule` again at its next start.
+
 ## Queues and routing
 
 Beat only sees options set on the task decorator, such as
