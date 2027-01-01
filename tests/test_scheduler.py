@@ -1,3 +1,5 @@
+import os
+import socket
 import ssl
 import unittest
 from copy import deepcopy
@@ -1039,6 +1041,21 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
     def test_acquires_lock(self):
         acquire_distributed_beat_lock(self.sender)
         self.assertTrue(self.s.lock.owned())
+
+    def test_lock_names_its_holder(self):
+        acquire_distributed_beat_lock(self.sender)
+
+        holder = get_redis(app=self.app).get(self.s.lock_key)
+        self.assertTrue(holder.startswith(f'{socket.gethostname()}:{os.getpid()}:'), holder)
+
+    def test_each_acquire_uses_a_new_token(self):
+        acquire_distributed_beat_lock(self.sender)
+        first = self.s.lock
+        get_redis(app=self.app).delete(self.s.lock_key)
+
+        acquire_distributed_beat_lock(self.sender)
+
+        self.assertFalse(first.owned())
 
     def test_connection_error_logs_the_cause_and_stops_beat(self):
         self.redis_server.connected = False

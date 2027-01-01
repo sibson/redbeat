@@ -5,7 +5,10 @@
 
 
 import json
+import os
+import socket
 import ssl
+import uuid
 import warnings
 from datetime import MINYEAR, datetime, timezone
 from typing import Any, Literal
@@ -788,7 +791,7 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
             timeout=scheduler.lock_timeout,
             sleep=scheduler.max_interval,
         )
-        lock.acquire()
+        lock.acquire(token=f'{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex}')
     except Exception as exc:
         logger.error(
             'beat: Could not acquire lock %s: %s: %s; exiting. Restart this beat to try again',

@@ -1,0 +1,3 @@
+feature, the lock's value in Redis starts with the hostname and process id of
+the beat that holds it, so `redis-cli GET redbeat::lock` shows which beat is
+running, #217
