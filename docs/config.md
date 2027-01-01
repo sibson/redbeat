@@ -117,10 +117,11 @@ Defaults to five times [`beat_max_loop_interval`][beat_max_loop_interval], so `1
     `redbeat_lock_timeout` must be comfortably greater than
     [`beat_max_loop_interval`][beat_max_loop_interval].
 
-Beat extends the lock at the start of every tick, then sleeps for up to
-`beat_max_loop_interval` seconds before the next tick. The time between
-two extensions is therefore that sleep plus however long the tick itself
-took, plus any network or process stall. If the lock expires in that gap,
+Beat extends the lock at the start of every tick, and again during a tick
+once a third of the timeout has passed, then sleeps for up to
+`beat_max_loop_interval` seconds before the next tick. The longest time between
+two extensions is therefore that sleep plus up to a third of the timeout,
+plus any network or process stall. If the lock expires in that gap,
 the next extension fails and beat exits; see
 [High Availability](#high-availability).
 A timeout equal to, or smaller than, the loop interval leaves no room for
@@ -147,7 +148,7 @@ experience network problems, within `redbeat_lock_timeout` plus
 `beat_max_loop_interval` seconds another node will acquire the lock and start
 running (see [Tuning](#redbeat_lock_timeout)).
 
-When the previous holder resumes, it notices at its next tick that it
+When the previous holder resumes, it notices at its next extension that it
 no longer holds the lock, logs an error naming the lock key, and exits with
 status 1. Run beat under systemd, supervisord or similar so it is restarted as
 a backup node.

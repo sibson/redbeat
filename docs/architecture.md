@@ -140,8 +140,9 @@ sequenceDiagram
         end
     end
     S->>R: one pipeline: members scored 0..now, plus the next within max_interval
-    S->>R: load each member's hash, KeyError → ZREM
+    S->>R: load each member's hash, KeyError → ZREM, renewing the lock as below
     loop each loaded entry that is_due()
+        S->>R: when a third of lock_timeout has passed, extend the lock, exit if lost
         S->>R: reserve(): next() writes meta and score
         S->>Q: publish, a failure is logged and the entry stays advanced
     end
@@ -162,11 +163,17 @@ for every task sent, then throw the result away.
 
 ## Lock
 
-The lock is checked once per tick and is not a fencing token. The holder
-keeps it only while each tick plus the following sleep stays under
-`lock_timeout` ([`redbeat_lock_timeout`](config.md#redbeat_lock_timeout)).
-The startup check `lock_timeout > max_interval` covers the sleep, not the
-tick. A beat that stalls mid-tick past `lock_timeout` finishes that tick:
+The lock is not a fencing token. It is extended at the start of each tick. Once
+a third of `lock_timeout`
+([`redbeat_lock_timeout`](config.md#redbeat_lock_timeout)) has passed, it is
+extended again before the next load or send, or before the sleep, so a tick may
+run longer than the timeout. The holder still loses it when one load, one send
+or the sleep between ticks outlasts what is left of the timeout. The startup
+check `lock_timeout > max_interval` covers only the sleep.
+
+A beat that stalls past `lock_timeout` exits before its next entry, so at most
+the entry it stalled on is sent twice. A renewal that fails with a Redis error
+ends the tick, and beat, because the lock may be gone:
 
 ```mermaid
 sequenceDiagram
@@ -180,9 +187,9 @@ sequenceDiagram
     B->>R: next retry acquires the lock
     B->>R: tick: reserve and publish due entries
     Note over A: resumes the same tick
-    A->>R: reserve and publish the entries it had already loaded
-    Note over A,B: entries both beats handled are sent twice
-    A->>R: next tick: extend fails with LockNotOwnedError
+    A->>R: reserve and publish the entry it stalled on
+    Note over A,B: that entry may be sent twice
+    A->>R: before the next entry: extend fails with LockNotOwnedError
     Note over A: exits 1 through the lost-lock path in Tick
 ```
 

@@ -1072,6 +1072,77 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
 
         self.assertEqual(exit.exception.code, 1)
 
+    def create_overdue(self, *names):
+        for name in names:
+            self.create_entry(name).save().reschedule(self.app.now() - timedelta(hours=1))
+
+    def let_lock_run_low(self, *args, **kwargs):
+        get_redis(app=self.app).pexpire(self.s.lock_key, 1000)
+        self.s._lock_extended_at -= self.s.lock_timeout / 2
+        return mock.DEFAULT
+
+    def assert_lock_was_renewed(self):
+        self.assertGreater(get_redis(app=self.app).pttl(self.s.lock_key), 1000)
+
+    def test_slow_sends_renew_the_lock(self):
+        acquire_distributed_beat_lock(self.sender)
+        self.create_overdue('a', 'b')
+
+        with patch.object(self.s, 'send_task', side_effect=self.let_lock_run_low):
+            self.s.tick()
+
+        self.assert_lock_was_renewed()
+
+    def test_slow_loads_renew_the_lock(self):
+        acquire_distributed_beat_lock(self.sender)
+        self.create_overdue('a', 'b')
+        # the second load fails, which must not skip the renewal
+        get_redis(app=self.app).delete('rb-tests:b')
+        entry_cls = self.s.Entry
+        self.s._extend_lock()
+
+        with patch.object(
+            entry_cls, 'from_key', wraps=entry_cls.from_key, side_effect=self.let_lock_run_low
+        ):
+            with patch.object(self.s.lock, 'extend', wraps=self.s.lock.extend) as extend:
+                self.s.schedule
+
+        extend.assert_called_once()
+
+    def test_a_failed_renewal_stops_sending(self):
+        acquire_distributed_beat_lock(self.sender)
+        self.create_overdue('a', 'b', 'c')
+
+        def stall(*args, **kwargs):
+            self.let_lock_run_low()
+            self.s.lock.extend = Mock(side_effect=ConnectionError)
+
+        with patch.object(self.s, 'send_task', side_effect=stall) as send_task:
+            self.assertRaises(ConnectionError, self.s.tick)
+
+        send_task.assert_called_once()
+
+    def test_lock_lost_during_a_tick_stops_sending(self):
+        acquire_distributed_beat_lock(self.sender)
+        redis = get_redis(app=self.app)
+        self.create_overdue('a', 'b', 'c')
+
+        def stall(*args, **kwargs):
+            redis.set(self.s.lock_key, 'another-beat')
+            self.s._lock_extended_at -= self.s.lock_timeout
+
+        with patch.object(self.s, 'send_task', side_effect=stall) as send_task:
+            with self.assertLogs('celery.beat', level='ERROR'):
+                with self.assertRaises(SystemExit):
+                    self.s.tick()
+
+        send_task.assert_called_once()
+
+    def test_schedule_is_readable_without_holding_the_lock(self):
+        self.create_overdue('a')
+
+        self.assertIn('a', self.s.schedule)
+
     def test_close_releases_lock(self):
         acquire_distributed_beat_lock(self.sender)
 
