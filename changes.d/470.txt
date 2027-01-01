@@ -1,2 +1,0 @@
-bugfix, beat no longer removes an entry from the schedule when it cannot load
-the entry's time zone; it logs the key at ERROR and skips it, fixes #470

@@ -1,3 +1,0 @@
-bugfix, an entry whose stored definition or metadata is invalid no longer stops
-beat. Beat logs its key at ERROR and skips it until you fix or delete the hash,
-and `from_key()` raises `ValueError` for it, fixes #389
