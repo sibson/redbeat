@@ -47,7 +47,10 @@ behind it is dropped when beat next loads it
 
 The score is the next time the task should run formatted as a UNIX timestamp.
 Beat uses it only to decide when to look at the entry; see
-[Architecture](architecture.md#due-time-and-score).
+[Architecture](architecture.md#due-time-and-score). Beat never looks at an entry
+with a negative score, which is what `save()` gives a disabled entry. To enable
+one directly in Redis, set `enabled` in its definition and then repeat the `zadd`
+above.
 
 A task inserted this way has no `last_run_at`, so Beat runs it as soon as it
 looks at the entry, then follows the schedule. To wait for the first occurrence
@@ -58,7 +61,8 @@ instead, create the entry from Python.
 ## Listing Tasks
 
 RedBeat keeps every saved entry in a sorted set at `<redbeat_key_prefix>:schedule`,
-scored by the next time each task is due. To enumerate the whole schedule, read the
+scored by the next time each task is due, or `-1` if it is disabled or has no
+further runs. To enumerate the whole schedule, read the
 keys out of that set and load each one with `RedBeatSchedulerEntry.from_key()`:
 
 ```python
@@ -114,7 +118,8 @@ entry.save()
 It preserves existing runtime metadata, including `last_run_at` and
 `total_run_count`. Beat can use the updated definition without restarting.
 Call `save()` after changing `schedule`, `args`, `kwargs`, `options` or
-`enabled`.
+`enabled`. Beat notices the change when it next wakes, at most
+`beat_max_loop_interval` later.
 
 Load the entry rather than constructing a new one: a new
 `RedBeatSchedulerEntry` has `last_run_at` set to now, so saving it over an

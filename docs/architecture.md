@@ -20,7 +20,8 @@ definition and metadata.
   to `prefix + name`.
 - **The score is an index, not the truth.** `is_due()` on the loaded hash
   decides whether an entry runs; the score only decides when beat looks at
-  it. A wrong score costs reloads or delay, never a wrong decision.
+  it. A wrong score costs reloads or delay, never a wrong decision; with a
+  wrong `-1` the delay lasts until something rewrites the score.
 - **Reserve happens before publish** (Celery's `apply_async` calls
   `reserve()` first). That gives at-most-once delivery per period while one
   beat ticks. A publish failure is logged and leaves the entry advanced and
@@ -53,7 +54,7 @@ definition and metadata.
 
 | Key | Type | Contents |
 | --- | --- | --- |
-| `redbeat::schedule` | sorted set | Member: entry key. Score: when beat should next look at it, whole epoch seconds (UTC), or `-1` when the schedule has no further runs. |
+| `redbeat::schedule` | sorted set | Member: entry key. Score: when beat should next look at it, whole epoch seconds (UTC), or `-1` when the entry is disabled or its schedule has no further runs. |
 | `redbeat:<name>` | hash | `definition` and `meta`, both JSON. Shapes: [Creating Tasks](tasks.md), [Metadata](tasks.md#metadata). |
 | `redbeat::statics` | set | Names of entries that came from `beat_schedule` at the last startup. |
 | `redbeat::lock` | string | Lock token, TTL `redbeat_lock_timeout`. |
@@ -80,9 +81,18 @@ score is its schedule's next occurrence after now; see [Updating tasks](tasks.md
 what that does to a save over an existing entry. Writing `meta` directly
 leaves the score stale ([Metadata](tasks.md#metadata)).
 
-A disabled entry is never advanced: once its score passes, beat wakes every
-5 s to reload it. An exhausted schedule's `-1` score keeps it out of every
-tick.
+A `-1` score keeps disabled entries and exhausted schedules out of every
+tick. Saving an entry as enabled restores its due time, but setting `enabled`
+in the hash alone does not. Each score write uses the writer's own copy of
+`enabled`, so `reschedule()` on a copy loaded while the entry was disabled
+hides an entry enabled since.
+
+A disabled entry can still have a due time as its score, when it was saved by
+RedBeat 2.5.0 or older or disabled directly in the hash. Once that time passes,
+beat wakes every 5 s to reload it until it is saved again. Beat does not
+correct the score itself: the entry could be enabled between the load and the
+write, and the `-1` would then hide it. Programs that set `enabled` only in
+the hash also rely on that score to turn the entry back on.
 
 ## Startup
 

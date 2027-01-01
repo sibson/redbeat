@@ -501,7 +501,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
     @property
     def score(self):
         """return UTC based UNIX timestamp"""
-        if self.due_at is None:
+        if not self.enabled or self.due_at is None:
             # Scores < zero are ignored on each tick.
             return -1
         return to_timestamp(self.due_at)
