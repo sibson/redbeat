@@ -25,7 +25,9 @@ definition and metadata.
   `reserve()` first). That gives at-most-once delivery per period while one
   beat ticks. A publish failure is logged and leaves the entry advanced and
   counted. Publishing first would make it at-least-once: a crash between
-  publish and reserve sends the entry again.
+  publish and reserve sends the entry again. With `redbeat_send_threads`, each
+  thread reserves and publishes one entry at a time, so a crash loses at most
+  one run per thread. The main thread waits for them and renews the lock.
 - **`definition` and `meta` are separate hash fields** so that editing an
   entry and running it never overwrite each other: `save()` creates `meta`
   only if absent (`HSETNX`), and only `next()` and `reschedule()` overwrite
