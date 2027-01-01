@@ -56,7 +56,7 @@ definition and metadata.
 | `redbeat::schedule` | sorted set | Member: entry key. Score: when beat should next look at it, whole epoch seconds (UTC), or `-1` when the schedule has no further runs. |
 | `redbeat:<name>` | hash | `definition` and `meta`, both JSON. Shapes: [Creating Tasks](tasks.md), [Metadata](tasks.md#metadata). |
 | `redbeat::statics` | set | Names of entries that came from `beat_schedule` at the last startup. |
-| `redbeat::lock` | string | Lock token, TTL `redbeat_lock_timeout`. |
+| `redbeat::lock` | string | Lock token, `<hostname>:<pid>:<uuid>`, TTL `redbeat_lock_timeout`. The UUID keeps tokens unique when containers share a hostname and pid. |
 
 A bad hash another program wrote fails by exception type:
 
