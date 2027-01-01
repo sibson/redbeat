@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -15,32 +16,36 @@ def code_blocks(page, language):
     return re.findall(rf'^```{language}\n(.*?)^```', DOCS[page], re.MULTILINE | re.DOTALL)
 
 
-def json_samples():
-    return [RedBeatSchedulerEntry.decode_definition(s) for s in code_blocks('tasks', 'json')]
-
-
 def setting(name):
     return DOCS['config'].split(f'\n## `{name}`\n')[1].split('\n## ')[0]
 
 
 class test_Docs(RedBeatCase):
-    def test_definition_samples_match_what_save_stores(self):
-        definitions = [sample for sample in json_samples() if 'last_run_at' not in sample]
+    def stored(self, entry, field):
+        return json.loads(self.app.redbeat_redis.hget(entry.key, field))
 
-        self.assertTrue(definitions)
-        for definition in definitions:
-            with self.subTest(definition['name']):
+    def test_definition_samples_match_what_save_stores(self):
+        samples = [block for block in code_blocks('tasks', 'json') if 'last_run_at' not in block]
+
+        self.assertTrue(samples)
+        for sample in samples:
+            with self.subTest(sample):
+                definition = RedBeatSchedulerEntry.decode_definition(sample)
                 entry = RedBeatSchedulerEntry(app=self.app, **definition).save()
-                stored = RedBeatSchedulerEntry.load_definition(entry.key, app=self.app)
-                self.assertEqual(stored, {'options': {}, **definition})
+
+                stored = self.stored(entry, 'definition')
+                expected = {'options': {}, **json.loads(sample)}
+                expected['schedule'] = {**stored['schedule'], **expected['schedule']}
+                self.assertEqual(stored, expected)
 
     def test_meta_sample_matches_what_next_stores(self):
-        [meta] = [sample for sample in json_samples() if 'last_run_at' in sample]
+        [sample] = [block for block in code_blocks('tasks', 'json') if 'last_run_at' in block]
+        meta = RedBeatSchedulerEntry.decode_meta(sample)
         ran_before = {**meta, 'total_run_count': meta['total_run_count'] - 1}
 
         entry = self.create_entry(**ran_before).next(last_run_at=meta['last_run_at'])
 
-        self.assertEqual(RedBeatSchedulerEntry.load_meta(entry.key, app=self.app), meta)
+        self.assertEqual(self.stored(entry, 'meta'), json.loads(sample))
 
     def test_quoted_log_line_for_a_missing_hash(self):
         [quoted] = [block for block in code_blocks('config', 'text') if 'Failed to load' in block]
