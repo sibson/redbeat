@@ -142,6 +142,30 @@ entry.reschedule(last_run_at=app.now())
 
 `total_run_count` is kept.
 
+## Saving or deleting many entries
+
+Each `save()` and `delete()` waits for Redis once. To add, change or remove many
+entries over a slow network, pass them to `save_entries()` or `delete_entries()`
+instead, which write up to 500 entries at a time:
+
+```python
+from celery.schedules import schedule
+from redbeat import RedBeatSchedulerEntry, delete_entries, save_entries
+
+save_entries(
+    RedBeatSchedulerEntry(f'sync-{id}', 'tasks.sync', schedule(60), args=[id], app=app)
+    for id in customer_ids
+)
+
+# the name is enough to delete an entry, no need to load it
+delete_entries(RedBeatSchedulerEntry(f'sync-{id}', app=app) for id in closed_ids)
+```
+
+All entries must belong to the same app. If one cannot be turned into JSON, for
+example because of its schedule type or arguments, the call raises and writes
+nothing. On any later error, such as a lost connection, earlier groups of 500 stay
+written; call again with the same entries to finish.
+
 ## Metadata
 
 Applications may also want to manipulate the task metadata to have more control over when a task runs.

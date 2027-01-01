@@ -7,6 +7,7 @@
 import json
 import ssl
 import warnings
+from collections.abc import Callable, Iterable
 from datetime import MINYEAR, datetime, timezone
 from typing import Any, Literal
 
@@ -258,6 +259,39 @@ def clear_schedule(app: Celery | None) -> int:
             pipe.zrem(conf.schedule_key, *keys)
             pipe.execute()
     return len(keys)
+
+
+# Except on a cluster, a batch is one transaction: Redis never stores part of an
+# entry, but it also serves no other client until the batch is done.
+ENTRIES_PER_BATCH = 500
+
+
+def save_entries(entries: 'Iterable[RedBeatSchedulerEntry]') -> None:
+    """Save many entries of one app in few round trips."""
+    _write_in_batches(entries, lambda entry, pipe: entry._queue_save(pipe))
+
+
+def delete_entries(entries: 'Iterable[RedBeatSchedulerEntry]') -> None:
+    """Delete many entries of one app in few round trips."""
+    _write_in_batches(entries, lambda entry, pipe: entry._queue_delete(pipe))
+
+
+def _write_in_batches(
+    entries: 'Iterable[RedBeatSchedulerEntry]', queue: Callable[[Any, Any], None]
+) -> None:
+    entries = list(entries)
+    if not entries:
+        return
+    client = get_redis(entries[0].app)
+    pipes = []
+    # queue everything first, so that an entry that is not valid JSON stops all writes
+    for start in range(0, len(entries), ENTRIES_PER_BATCH):
+        pipe = client.pipeline()
+        for entry in entries[start : start + ENTRIES_PER_BATCH]:
+            queue(entry, pipe)
+        pipes.append(pipe)
+    for pipe in pipes:
+        pipe.execute()
 
 
 def _log_skipped_broker_options(skipped_options: dict[str, Any]) -> None:
@@ -545,10 +579,13 @@ class RedBeatSchedulerEntry(ScheduleEntry):
 
         return self
 
+    def _queue_delete(self, pipe):
+        pipe.zrem(self.app.redbeat_conf.schedule_key, self.key)
+        pipe.delete(self.key)
+
     def delete(self):
         with get_redis(self.app).pipeline() as pipe:
-            pipe.zrem(self.app.redbeat_conf.schedule_key, self.key)
-            pipe.delete(self.key)
+            self._queue_delete(pipe)
             pipe.execute()
 
     def _next_instance(self, last_run_at=None, only_update_last_run_at=False):
@@ -623,14 +660,10 @@ class RedBeatScheduler(Scheduler):
         previous = {key for key in client.smembers(conf.statics_key)}
         removed = previous.difference(conf.schedule.keys())
 
-        with client.pipeline() as pipe:
+        if removed:
             for name in removed:
                 logger.debug("beat: Removing old static schedule entry '%s'.", name)
-                key = self.Entry.generate_key(self.app, name)
-                pipe.zrem(conf.schedule_key, key)
-                pipe.delete(key)
-            pipe.execute()
-        if removed:
+            delete_entries(self.Entry(name, app=self.app) for name in removed)
             # last, so that a failed removal is tried again at the next start
             client.srem(conf.statics_key, *removed)
 

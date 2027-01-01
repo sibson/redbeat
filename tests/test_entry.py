@@ -1,6 +1,6 @@
 import json
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 from zoneinfo import ZoneInfo
 
 from celery import current_app
@@ -8,7 +8,7 @@ from celery.contrib.testing.app import TestApp
 from celery.schedules import crontab, schedule
 from celery.utils.time import maybe_make_aware
 
-from redbeat import RedBeatSchedulerEntry
+from redbeat import RedBeatSchedulerEntry, delete_entries, save_entries
 from redbeat.decoder import RedBeatJSONDecoder, from_timestamp, to_timestamp
 from tests.basecase import RedBeatCase
 
@@ -254,3 +254,70 @@ class test_RedBeatEntryDST(RedBeatCase):
         last_run_at = datetime(2027, 3, 27, 10, 0, 1, tzinfo=paris)
 
         self.assert_due_at(last_run_at, datetime(2027, 3, 28, 8, 0, tzinfo=timezone.utc))
+
+
+class test_many_entries(RedBeatCase):
+    def entries(self, count):
+        return [self.create_entry(name=f'many-{i}') for i in range(count)]
+
+    def stored(self):
+        redis = self.app.redbeat_redis
+        hashes = {key: redis.hgetall(key) for key in redis.keys('*many-*')}
+        return hashes, redis.zrange(self.app.redbeat_conf.schedule_key, 0, -1, withscores=True)
+
+    def test_save_entries_stores_what_save_stores(self):
+        entries = self.entries(3)
+        for entry in entries:
+            entry.save()
+        expected = self.stored()
+        self.assertEqual(len(expected[0]), 3)
+        self.app.redbeat_redis.flushall()
+
+        save_entries(iter(entries))
+
+        self.assertEqual(self.stored(), expected)
+
+    def test_save_entries_keeps_the_last_run(self):
+        ran = self.create_entry(name='many-0').save().next()
+
+        save_entries(self.entries(1))
+
+        loaded = RedBeatSchedulerEntry.from_key(ran.key, app=self.app)
+        self.assertEqual(loaded.last_run_at, ran.last_run_at)
+        self.assertEqual(loaded.total_run_count, 1)
+
+    def test_delete_entries_needs_only_names(self):
+        save_entries(self.entries(3))
+
+        delete_entries(RedBeatSchedulerEntry(f'many-{i}', app=self.app) for i in range(2))
+
+        hashes, schedule = self.stored()
+        kept = self.create_entry(name='many-2').key
+        self.assertEqual(list(hashes), [kept])
+        self.assertEqual([key for key, _ in schedule], [kept])
+
+    def test_every_batch_is_written(self):
+        redis = self.app.redbeat_redis
+        entries = self.entries(5)
+        with patch('redbeat.schedulers.ENTRIES_PER_BATCH', 2):
+            with patch.object(redis, 'pipeline', wraps=redis.pipeline) as pipeline:
+                save_entries(entries)
+            # no transaction=False: a refused command must not leave part of an entry
+            self.assertEqual(pipeline.call_args_list, [call()] * 3)
+            self.assertEqual(len(self.stored()[0]), 5)
+
+            delete_entries(entries)
+            self.assertEqual(self.stored(), ({}, []))
+
+    def test_nothing_is_saved_when_an_entry_cannot_be(self):
+        entries = self.entries(3)
+        entries[2].args = [object()]
+
+        with patch('redbeat.schedulers.ENTRIES_PER_BATCH', 2), self.assertRaises(TypeError):
+            save_entries(entries)
+
+        self.assertEqual(self.stored(), ({}, []))
+
+    def test_no_entries_is_allowed(self):
+        save_entries([])
+        delete_entries([])

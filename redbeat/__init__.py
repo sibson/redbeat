@@ -1,7 +1,13 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from .checks import RedBeatKeyExpiryError  # noqa
-from .schedulers import RedBeatScheduler, RedBeatSchedulerEntry, clear_schedule  # noqa
+from .schedulers import (  # noqa
+    RedBeatScheduler,
+    RedBeatSchedulerEntry,
+    clear_schedule,
+    delete_entries,
+    save_entries,
+)
 
 try:
     __version__ = version('celery-redbeat')
