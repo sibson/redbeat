@@ -2,6 +2,7 @@ import copy
 from datetime import datetime, timedelta
 from unittest import TestCase
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from celery.utils.time import timezone
 
@@ -89,3 +90,39 @@ class test_rrule_copy(TestCase):
 
         self.assertIsNot(copied, original)
         self.assertEqual(list(copied.rrule), list(original.rrule))
+
+
+class test_rrule_near(TestCase):
+    def assert_same_next_run(self, when, freq, **kwargs):
+        r = rrule(freq, **kwargs)
+        near = r._rrule_near(when)
+        self.assertIsNot(near, r.rrule)
+        self.assertEqual(near.after(when), r.rrule.after(when))
+
+    def test_keeps_the_phase_of_the_interval(self):
+        dtstart = datetime(2026, 1, 1, 0, 0, 7, tzinfo=timezone.utc)
+        when = datetime(2026, 1, 20, 12, 34, 56, tzinfo=timezone.utc)
+        self.assert_same_next_run(when, 'SECONDLY', dtstart=dtstart, interval=7001)
+        self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart, interval=7)
+        self.assert_same_next_run(when, 'HOURLY', dtstart=dtstart, interval=5)
+        self.assert_same_next_run(when, 'DAILY', dtstart=dtstart, interval=3)
+        self.assert_same_next_run(when, 'WEEKLY', dtstart=dtstart, interval=2)
+
+    def test_keeps_filters_and_until(self):
+        dtstart = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        when = datetime(2026, 1, 20, 12, 34, 56, tzinfo=timezone.utc)
+        self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart, byhour=[3], byweekday=[4])
+        self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart, until=when)
+
+    def test_same_next_run_after_the_clocks_go_forward(self):
+        toronto = ZoneInfo('America/Toronto')
+        dtstart = datetime(2026, 3, 1, tzinfo=toronto)
+        # 02:30 does not exist that day and is read as 03:30
+        when = datetime(2026, 3, 8, 3, 5, tzinfo=toronto).astimezone(timezone.utc)
+        self.assert_same_next_run(when, 'MINUTELY', dtstart=dtstart)
+
+    def test_rules_that_count_from_dtstart_are_not_moved(self):
+        when = datetime(2026, 2, 1, tzinfo=timezone.utc)
+        for kwargs in ({'count': 5}, {'bysetpos': 1, 'byweekday': [0, 4]}):
+            r = rrule('WEEKLY', dtstart=datetime(2025, 1, 1, tzinfo=timezone.utc), **kwargs)
+            self.assertIs(r._rrule_near(when), r.rrule)

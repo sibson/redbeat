@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from celery.schedules import BaseSchedule as schedule
 from celery.schedules import schedstate
 from dateutil.rrule import DAILY, HOURLY, MINUTELY, MONTHLY, SECONDLY, WEEKLY, YEARLY
@@ -21,6 +23,15 @@ class rrule(schedule):
         'HOURLY': HOURLY,
         'MINUTELY': MINUTELY,
         'SECONDLY': SECONDLY,
+    }
+
+    # months and years vary in length, and have few occurrences to walk anyway
+    FIXED_PERIODS = {
+        WEEKLY: timedelta(weeks=1),
+        DAILY: timedelta(days=1),
+        HOURLY: timedelta(hours=1),
+        MINUTELY: timedelta(minutes=1),
+        SECONDLY: timedelta(seconds=1),
     }
 
     def __init__(
@@ -88,9 +99,28 @@ class rrule(schedule):
             bysecond,
         )
 
+    def _rrule_near(self, when):
+        """The same rule, started shortly before `when`.
+
+        dateutil walks every occurrence since dtstart, so old rules get slow.
+        """
+        period = self.FIXED_PERIODS.get(self.freq)
+        # count and bysetpos count from dtstart, so moving it changes the result
+        if period is None or self.count is not None or self.bysetpos is not None:
+            return self.rrule
+
+        step = period * self.interval
+        wall_time = when.astimezone(self.dtstart.tzinfo).replace(tzinfo=None)
+        # clock changes move wall time by up to two hours
+        elapsed = wall_time - self.dtstart.replace(tzinfo=None) - timedelta(hours=2)
+        if elapsed < step:
+            return self.rrule
+
+        return self.rrule.replace(dtstart=self.dtstart + elapsed // step * step)
+
     def remaining_estimate(self, last_run_at):
         last_run_at = self.maybe_make_aware(last_run_at)
-        next_run = self.rrule.after(last_run_at)
+        next_run = self._rrule_near(last_run_at).after(last_run_at)
         if next_run:
             next_run = self.maybe_make_aware(next_run)
             now = self.maybe_make_aware(self.now())

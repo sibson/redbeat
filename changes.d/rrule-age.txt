@@ -1,0 +1,2 @@
+bugfix, a secondly to weekly `rrule` entry no longer uses more CPU the older its
+`dtstart` gets; rules with a `count` or `bysetpos` still do
