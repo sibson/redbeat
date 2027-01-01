@@ -32,6 +32,42 @@ make integration
 The suite flushes the servers it points at: never point its
 `REDBEAT_TEST_*` variables at a shared Redis.
 
+## Benchmarks
+
+`benchmarks/bench.py` times beat against one Redis for the schedule and a
+second one for the broker, with a delay added to every round trip to both:
+
+```console
+make bench
+make bench ARGS="due lock --entries 5000 --rtt-ms 20"
+```
+
+Name benchmarks to run only those; `--help` lists them and the options.
+
+- `due`: one tick with every entry due.
+- `steady`: entries falling due evenly over time. Lateness includes entries
+  still waiting at the end.
+- `startup`: installing, reinstalling and removing a static `beat_schedule`.
+- `rrule`: one tick of minutely rules that started 30 days ago. This is CPU
+  time, so the delay hardly matters.
+- `lock`: a tick longer than the lock timeout, with a standby waiting. More
+  messages sent than entries means tasks were sent twice.
+
+For before and after numbers, run the same benchmarks against another
+checkout of RedBeat:
+
+```console
+git worktree add ../redbeat-before main
+make bench CHECKOUT=../redbeat-before
+```
+
+The first line of the output names the checkout that was measured. Run both on
+the same machine, one after the other. CI does not run these, because timings
+on shared runners vary too much to compare.
+
+To use servers you started yourself on ports 6401 and 6402, run
+`make bench-run`. It flushes both.
+
 ## Preparing a Release
 
 From an up-to-date, clean `main`:

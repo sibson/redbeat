@@ -1,4 +1,4 @@
-.PHONY: build docs unittests test setup lint clean veryclean clean-venv version integration integration-test integration-up integration-down release-preview release release-minor release-major release-tag
+.PHONY: build docs unittests test setup lint clean veryclean clean-venv version integration integration-test integration-up integration-down release-preview release release-minor release-major release-tag bench bench-up bench-run bench-down
 
 ifeq ($(shell command -v uv 2>/dev/null),)
 $(error uv is required. See https://astral.sh/uv/install.sh)
@@ -55,6 +55,19 @@ integration-test:
 	REDBEAT_TEST_REDIS_URL=redis://localhost:6399/0 REDBEAT_TEST_CLUSTER_NODE=localhost:30001 \
 		REDBEAT_TEST_SENTINEL=localhost:26399 \
 		uv run python -m unittest discover -s tests/integration -t .
+
+bench-up:
+	docker run -d --rm --name redbeat-bench-redis -p 127.0.0.1:6401:6379 $(REDIS_IMAGE)
+	docker run -d --rm --name redbeat-bench-broker -p 127.0.0.1:6402:6379 $(REDIS_IMAGE)
+
+bench-down:
+	docker rm -f redbeat-bench-redis redbeat-bench-broker
+
+bench-run:
+	PYTHONPATH=$(CHECKOUT) uv run python benchmarks/bench.py $(ARGS)
+
+bench: bench-up
+	$(MAKE) bench-run; status=$$?; $(MAKE) bench-down; exit $$status
 
 docs:
 	uv run --locked --extra docs mkdocs build --strict
