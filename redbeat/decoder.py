@@ -1,7 +1,6 @@
 import calendar
 import json
 import zoneinfo
-from collections.abc import Callable
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Protocol, cast
 
@@ -17,7 +16,7 @@ class CrontabFields(Protocol):
     _orig_day_of_week: object
     _orig_day_of_month: object
     _orig_month_of_year: object
-    nowfun: Callable[[], datetime] | None
+    nowfun: object
     tz: tzinfo
 
 
@@ -117,9 +116,8 @@ class RedBeatJSONEncoder(json.JSONEncoder):
 
         if isinstance(obj, crontab):
             fields = cast(CrontabFields, obj)
-            now = fields.nowfun() if fields.nowfun else None
-            # Celery reads a naive now as UTC and converts it to the app timezone
-            if now and now.tzinfo and not same_offsets_for_a_year(now, fields.tz):
+            now = obj.maybe_make_aware(obj.now())
+            if fields.nowfun and not same_offsets_for_a_year(now, fields.tz):
                 raise ValueError(
                     'RedBeat does not store the nowfun of a crontab, so %r would run in the '
                     'app timezone %s, not in %s' % (obj, fields.tz, now.tzinfo)
