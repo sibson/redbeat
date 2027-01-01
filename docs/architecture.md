@@ -30,8 +30,8 @@ definition and metadata.
   entry and running it never overwrite each other: `save()` creates `meta`
   only if absent (`HSETNX`), and only `next()` and `reschedule()` overwrite
   it.
-- **Keep every write pipeline idempotent.** redis-py can re-send a
-  pipeline after a connection error (see [Connections](#connections)).
+- **Keep every write pipeline idempotent.** RedBeat and redis-py can re-send
+  a pipeline after a connection error (see [Connections](#connections)).
 - **Stored JSON is a wire format.** Other languages write these hashes.
   Field names, `__type__` tags and the decoder's required fields (`every` and
   `relative` for an interval) cannot change without a migration. Adding a
@@ -166,7 +166,8 @@ The lock is checked once per tick and is not a fencing token. The holder
 keeps it only while each tick plus the following sleep stays under
 `lock_timeout` ([`redbeat_lock_timeout`](config.md#redbeat_lock_timeout)).
 The startup check `lock_timeout > max_interval` covers the sleep, not the
-tick. A beat that stalls mid-tick past `lock_timeout` finishes that tick:
+tick, and retries under `retry_period` count as part of the tick. A beat that
+stalls mid-tick past `lock_timeout` finishes that tick:
 
 ```mermaid
 sequenceDiagram
@@ -203,11 +204,21 @@ Backend choice is in `get_redis()`; user setup is in
   rather than fail.
 - Every client `get_redis()` builds must set `decode_responses=True`:
   members and statics are compared as `str` with `beat_schedule` names.
-- `retry_period` wraps only direct method calls in `RetryingConnection`.
-  `pipeline()`, `lock()` and `register_script()` return real redis-py
-  objects, so their commands get only redis-py's own retry. How
-  often that retries depends on the redis-py version and on how the client was
-  built. Nearly every RedBeat call is a pipeline.
+- `retry_period` is applied by `RetryingConnection`, around each direct call
+  and each pipeline's `execute()`. The beat lock is a redis-py `Lock` built on
+  that connection, so each of its calls is a retried direct call. Retrying above
+  the client takes a fresh connection for each attempt, so a Sentinel client
+  asks for the master again. redis-py's own `Retry` does not replace it: before
+  6.0 it keeps trying the old master until its retries run out. Clients from
+  `Redis.from_url()` and `Sentinel.master_for()` do not retry by themselves.
+  The clients that query the Sentinel servers do from redis-py 6.0, so
+  `get_redis()` turns that off when `retry_period` is set.
+- `RedisCluster` pipelines are left to redis-py's own retries, whose number
+  depends on its version.
+- SIGTERM must stop beat while it retries. Celery's handler calls
+  `Service.sync()`, which closes the scheduler, so `close()` points the lock at
+  the unwrapped client before releasing it. During startup `Service` has no
+  scheduler yet and builds a second one in the handler, which exits at once.
 - Pipelines are `MULTI`/`EXEC` on standalone and sentinel clients (redis-py's
   default). On `RedisCluster` they are not transactional, so the hash and
   sorted-set writes of one pipeline can land separately.

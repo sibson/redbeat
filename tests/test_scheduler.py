@@ -11,7 +11,7 @@ from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
-from redis.cluster import ClusterNode
+from redis.cluster import ClusterNode, RedisCluster
 from redis.connection import Connection, SSLConnection
 from redis.exceptions import ConnectionError
 from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
@@ -21,6 +21,7 @@ from redbeat.schedulers import (
     RedBeatConfig,
     RedBeatSchedulerEntry,
     RetryingConnection,
+    RetrySafeLock,
     acquire_distributed_beat_lock,
     clear_schedule,
     ensure_conf,
@@ -352,6 +353,122 @@ class RetryPeriodRedBeatCase(AppCase):
         self.assertNotIn('retry_period', from_url.call_args.kwargs)
 
 
+class test_RetryPeriod(RedBeatSchedulerTestBase):
+    def setup(self):
+        super().setup()
+        self.client = self.app.redbeat_redis
+        self.app.redbeat_redis = RetryingConnection(60, self.client)
+        sleep = patch('tenacity.nap.time.sleep', side_effect=self.reconnect)
+        self.sleep = sleep.start()
+        self.addCleanup(sleep.stop)
+
+    def reconnect(self, seconds):
+        self.redis_server.connected = True
+
+    def drop_connection(self):
+        self.redis_server.connected = False
+
+    def lose_next_reply(self, command):
+        execute_command = self.client.execute_command
+
+        def execute_then_drop(*args, **kwargs):
+            reply = execute_command(*args, **kwargs)
+            if args[0] == command:
+                self.client.execute_command = execute_command
+                raise ConnectionError('reply lost')
+            return reply
+
+        self.client.execute_command = execute_then_drop
+
+    def acquire_lock(self):
+        acquire_distributed_beat_lock(Mock(scheduler=self.s))
+
+    def test_pipeline_is_sent_again_with_all_its_commands(self):
+        self.drop_connection()
+
+        entry = self.create_entry().save()
+
+        self.sleep.assert_called_once()
+        self.assertEqual(RedBeatSchedulerEntry.from_key(entry.key, app=self.app).name, 'test')
+        self.assertIsNotNone(entry.rank)
+
+    def test_pipeline_can_be_used_again_after_a_retry(self):
+        with self.app.redbeat_redis.pipeline() as pipe:
+            pipe.incr('first')
+            self.drop_connection()
+            self.assertEqual(pipe.execute(), [1])
+            pipe.incr('second')
+            self.assertEqual(pipe.execute(), [1])
+
+    def test_pipeline_gives_up_after_retry_period(self):
+        self.app.redbeat_redis = RetryingConnection(0, self.client)
+        self.drop_connection()
+
+        with self.assertRaises(ConnectionError):
+            self.create_entry().save()
+
+        self.sleep.assert_not_called()
+
+    def test_cluster_pipeline_is_left_to_redis_py(self):
+        cluster = Mock(spec=RedisCluster)
+        execute = cluster.pipeline.return_value.execute
+
+        pipe = RetryingConnection(60, cluster).pipeline()
+
+        self.assertIs(pipe.execute, execute)
+
+    def test_startup_acquires_the_lock_after_a_drop(self):
+        self.drop_connection()
+
+        self.acquire_lock()
+
+        self.assertTrue(self.s.lock.owned())
+
+    def test_lock_is_held_when_the_reply_to_acquire_is_lost(self):
+        lock = RetrySafeLock(self.app.redbeat_redis, 'lock', timeout=60)
+        self.lose_next_reply('SET')
+
+        self.assertTrue(lock.acquire(blocking=False))
+        self.assertTrue(lock.owned())
+
+    def test_lock_held_by_another_beat_is_not_acquired(self):
+        self.client.set(self.s.lock_key, 'another-beat')
+
+        lock = RetrySafeLock(self.app.redbeat_redis, self.s.lock_key, timeout=60)
+
+        self.assertFalse(lock.acquire(blocking=False))
+
+    def test_tick_survives_a_drop(self):
+        self.create_entry(last_run_at=self.app.now() - timedelta(hours=1)).save()
+        self.acquire_lock()
+        self.drop_connection()
+
+        with patch.object(self.s, 'send_task') as send_task:
+            self.s.tick()
+
+        send_task.assert_called_once()
+
+    def test_sigterm_during_startup_does_not_wait_for_redis(self):
+        service = Service(self.app, scheduler_cls=RedBeatScheduler)
+        self.sleep.side_effect = lambda seconds: service.sync()
+        self.drop_connection()
+
+        with self.assertRaises(SystemExit):
+            service.scheduler
+
+        self.sleep.assert_called_once()
+
+    def test_close_does_not_wait_for_redis(self):
+        self.acquire_lock()
+        self.drop_connection()
+
+        with self.assertLogs('celery.beat', level='WARNING') as logs:
+            self.s.close()
+
+        self.sleep.assert_not_called()
+        self.assertIn('Could not release lock', logs.output[0])
+
+
 class InheritedBrokerOptionsRedBeatCase(AppCase):
     config_dict = {
         'BROKER_URL': 'redis://',
@@ -587,6 +704,19 @@ class SentinelRedBeatCase(AppCase):
     def test_sentinel_client_is_reused(self):
         self.app.conf.update({'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS})
         self.assertIs(get_redis(app=self.app), get_redis(app=self.app))
+
+    def test_sentinel_servers_are_not_retried_by_redis_py_under_retry_period(self):
+        options = {**self.BROKER_TRANSPORT_OPTIONS, 'retry_period': 60}
+        self.app.conf.update({'BROKER_TRANSPORT_OPTIONS': options})
+
+        get_redis(app=self.app)
+
+        for client in self.app.redbeat_sentinel.sentinels:
+            retry = client.connection_pool.connection_kwargs['retry']
+            connect = Mock(side_effect=ConnectionError)
+            with self.assertRaises(ConnectionError):
+                retry.call_with_retry(connect, lambda error: None)
+            connect.assert_called_once()
 
     def test_sentinel_scheduler_with_retry_period(self):
         options = deepcopy(self.BROKER_TRANSPORT_OPTIONS)
