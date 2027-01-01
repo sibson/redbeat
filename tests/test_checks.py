@@ -89,6 +89,13 @@ class test_cluster_config(TestCase):
             for number, policy in enumerate(policies, start=1)
         }
 
+    def test_every_node_is_asked(self):
+        redis = client()
+
+        check_key_expiry(redis)
+
+        redis.config_get.assert_called_once_with('maxmemory*', target_nodes='all')
+
     def test_reply_is_reported_per_node(self):
         findings = check_key_expiry(client(config=self.config('noeviction', 'allkeys-lfu')))
 

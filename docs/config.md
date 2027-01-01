@@ -98,7 +98,7 @@ the same task twice.
 What RedBeat does at startup when it finds Redis configured to evict its
 keys, see [requirements](#redis-requirements) below. One of:
 
-- `'ignore'`: Skip the check, and the one command it costs.
+- `'ignore'`: Skip the check, and the one command per node it costs.
 - `'warn'`: Log any finding at `WARNING`.
 - `'error'`: Log any finding at `ERROR`. The default.
 - `'raise'`: Log any finding at `ERROR`, then refuse to start. Also refuses to start
@@ -300,10 +300,11 @@ lock when a beat process dies.
 
 At startup RedBeat reads `maxmemory-policy` and reports an evicting one,
 in the log and in the beat banner, under the control of
-`redbeat_key_expiry_check` above. That single `CONFIG GET` is the whole
-check: RedBeat does not read back the expiry on its own keys, which would
-mean a round trip per entry on every start. If something in your deployment
-applies expiries to `redbeat:*`, look for them yourself:
+`redbeat_key_expiry_check` above. On Redis Cluster it asks the replicas as
+well as the primaries, because a failover can promote them. RedBeat does not
+read back the expiry on its own keys, which would mean a round trip per entry
+on every start. If something in your deployment applies expiries to
+`redbeat:*`, look for them yourself:
 
 ```bash
 redis-cli --scan --pattern 'redbeat:*' | while read key; do
@@ -318,6 +319,13 @@ it cannot ask is not a server it calls unsafe. Under `'raise'` it refuses
 to start instead: asking RedBeat to be strict about eviction is asking it to
 be strict about not knowing. Check `maxmemory-policy` through the provider
 console, and use one of the other modes if it cannot be read from RedBeat.
+
+RedBeat asks the nodes that `CLUSTER SLOTS` lists. That leaves out a replica the
+cluster has marked as failed, so RedBeat does not check or report it, even under
+`'raise'`. A listed node that does not answer makes the policy unreadable, even
+if another node is set to evict. With `retry_period` set to `-1`, beat waits at
+startup until that node answers or is no longer listed. Before redis-py 8.0, set
+`socket_timeout` as well, or a frozen node can block beat for good.
 
 Programs that create entries through the API without running beat never reach
 the check, since it runs when the scheduler is built.
