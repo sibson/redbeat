@@ -210,7 +210,9 @@ Backend choice is in `get_redis()`; user setup is in
   the client takes a fresh connection for each attempt, so a Sentinel client
   asks for the master again. redis-py's own `Retry` does not replace it: before
   6.0 it keeps trying the old master until its retries run out. Clients from
-  `Redis.from_url()` and Sentinel do not retry by themselves.
+  `Redis.from_url()` and `Sentinel.master_for()` do not retry by themselves.
+  The clients that query the Sentinel servers do from redis-py 6.0, so
+  `get_redis()` turns that off when `retry_period` is set.
 - `RedisCluster` pipelines are left to redis-py's own retries, whose number
   depends on its version.
 - SIGTERM must stop beat while it retries. Celery's handler calls

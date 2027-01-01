@@ -24,8 +24,10 @@ from celery.utils.time import humanize_seconds
 from kombu.utils.objects import cached_property
 from kombu.utils.url import maybe_sanitize_url, url_to_parts
 from redis import Redis
+from redis.backoff import NoBackoff
 from redis.cluster import ClusterNode, RedisCluster
 from redis.lock import Lock
+from redis.retry import Retry
 from redis.sentinel import MasterNotFoundError, Sentinel
 from tenacity import (
     RetryCallState,
@@ -230,6 +232,10 @@ def get_redis(app: Celery | None = None) -> Any:
             sentinel_kwargs = {**tls, **(redis_options.get('sentinel_kwargs') or {})}
             if 'socket_timeout' in redis_options:
                 sentinel_kwargs.setdefault('socket_timeout', redis_options['socket_timeout'])
+            if retry_period is not None:
+                # redis-py 8 retries each Sentinel for seconds by default, which
+                # would delay close() while none of them answers.
+                sentinel_kwargs.setdefault('retry', Retry(NoBackoff(), 0))
 
             sentinel = Sentinel(
                 redis_options['sentinels'],

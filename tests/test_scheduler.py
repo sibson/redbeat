@@ -11,7 +11,7 @@ from celery.exceptions import ImproperlyConfigured
 from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
-from redis.cluster import ClusterNode
+from redis.cluster import ClusterNode, RedisCluster
 from redis.connection import Connection, SSLConnection
 from redis.exceptions import ConnectionError
 from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
@@ -409,6 +409,14 @@ class test_RetryPeriod(RedBeatSchedulerTestBase):
 
         self.sleep.assert_not_called()
 
+    def test_cluster_pipeline_is_left_to_redis_py(self):
+        cluster = Mock(spec=RedisCluster)
+        execute = cluster.pipeline.return_value.execute
+
+        pipe = RetryingConnection(60, cluster).pipeline()
+
+        self.assertIs(pipe.execute, execute)
+
     def test_startup_acquires_the_lock_after_a_drop(self):
         self.drop_connection()
 
@@ -696,6 +704,19 @@ class SentinelRedBeatCase(AppCase):
     def test_sentinel_client_is_reused(self):
         self.app.conf.update({'BROKER_TRANSPORT_OPTIONS': self.BROKER_TRANSPORT_OPTIONS})
         self.assertIs(get_redis(app=self.app), get_redis(app=self.app))
+
+    def test_sentinel_servers_are_not_retried_by_redis_py_under_retry_period(self):
+        options = {**self.BROKER_TRANSPORT_OPTIONS, 'retry_period': 60}
+        self.app.conf.update({'BROKER_TRANSPORT_OPTIONS': options})
+
+        get_redis(app=self.app)
+
+        for client in self.app.redbeat_sentinel.sentinels:
+            retry = client.connection_pool.connection_kwargs['retry']
+            connect = Mock(side_effect=ConnectionError)
+            with self.assertRaises(ConnectionError):
+                retry.call_with_retry(connect, lambda error: None)
+            connect.assert_called_once()
 
     def test_sentinel_scheduler_with_retry_period(self):
         options = deepcopy(self.BROKER_TRANSPORT_OPTIONS)
