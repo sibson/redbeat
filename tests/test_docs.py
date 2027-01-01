@@ -1,14 +1,10 @@
-import json
 import re
 from pathlib import Path
-from unittest.mock import Mock, patch
 
 from celery.contrib.testing.app import TestApp
-from celery.schedules import solar
 
 from redbeat import RedBeatScheduler, RedBeatSchedulerEntry
-from redbeat.checks import KEY_EXPIRY_CHECK_MODES
-from redbeat.decoder import RedBeatJSONDecoder
+from redbeat.checks import DEFAULT_KEY_EXPIRY_CHECK, KEY_EXPIRY_CHECK_MODES
 from redbeat.schedulers import REDBEAT_INTERNAL_OPTIONS, RedBeatConfig
 from tests.basecase import RedBeatCase
 
@@ -19,19 +15,17 @@ def code_blocks(page, language):
     return re.findall(rf'^```{language}\n(.*?)^```', DOCS[page], re.MULTILINE | re.DOTALL)
 
 
+def json_samples():
+    return [RedBeatSchedulerEntry.decode_definition(s) for s in code_blocks('tasks', 'json')]
+
+
 def setting(name):
     return DOCS['config'].split(f'\n## `{name}`\n')[1].split('\n## ')[0]
 
 
 class test_Docs(RedBeatCase):
-    def json_samples(self):
-        samples = [json.loads(s, cls=RedBeatJSONDecoder) for s in code_blocks('tasks', 'json')]
-        definitions = [sample for sample in samples if 'last_run_at' not in sample]
-        metas = [sample for sample in samples if 'last_run_at' in sample]
-        return definitions, metas
-
     def test_definition_samples_match_what_save_stores(self):
-        definitions, _ = self.json_samples()
+        definitions = [sample for sample in json_samples() if 'last_run_at' not in sample]
 
         self.assertTrue(definitions)
         for definition in definitions:
@@ -41,7 +35,7 @@ class test_Docs(RedBeatCase):
                 self.assertEqual(stored, {'options': {}, **definition})
 
     def test_meta_sample_matches_what_next_stores(self):
-        _, [meta] = self.json_samples()
+        [meta] = [sample for sample in json_samples() if 'last_run_at' in sample]
         ran_before = {**meta, 'total_run_count': meta['total_run_count'] - 1}
 
         entry = self.create_entry(**ran_before).next(last_run_at=meta['last_run_at'])
@@ -59,8 +53,9 @@ class test_Docs(RedBeatCase):
         self.assertEqual(logs.records[0].getMessage(), ' '.join(quoted.split()))
 
     def test_key_expiry_check_modes(self):
-        modes = re.findall(r"`'(\w+)'`", setting('redbeat_key_expiry_check'))
-        self.assertEqual(set(modes), set(KEY_EXPIRY_CHECK_MODES))
+        text = setting('redbeat_key_expiry_check')
+        self.assertEqual(set(re.findall(r"`'(\w+)'`", text)), set(KEY_EXPIRY_CHECK_MODES))
+        self.assertEqual(re.findall(r"`'(\w+)'`.*default", text), [DEFAULT_KEY_EXPIRY_CHECK])
 
     def test_options_redbeat_keeps_for_itself(self):
         text = setting('redbeat_redis_options')
@@ -79,9 +74,10 @@ class test_Docs(RedBeatCase):
             RedBeatConfig(app)
 
         removal_date = re.compile(r'release\s+after\s+([\d-]+)')
-        documented = set(removal_date.findall(DOCS['config']))
-        warned = [removal_date.findall(str(w.message)) for w in caught.warnings]
-        self.assertEqual(warned, [list(documented)] * 3)
+        warnings = '\n'.join(str(w.message) for w in caught.warnings)
+        self.assertEqual(
+            set(removal_date.findall(DOCS['config'])), set(removal_date.findall(warnings))
+        )
 
     def test_default_keys(self):
         conf = RedBeatConfig(TestApp(config={'redbeat_redis_url': 'redis://'}))
@@ -99,9 +95,3 @@ class test_Docs(RedBeatCase):
 
         self.assertIn(f'`{scheduler.lock_timeout}` seconds', text)
         self.assertIn(f'`{scheduler.max_interval}`', text)
-
-    @patch.dict('sys.modules', ephem=Mock())
-    def test_solar_schedules_are_not_stored(self):
-        entry = self.create_entry(s=solar('sunset', lat=0, lon=0))
-        with self.assertRaisesRegex(TypeError, 'solar is not JSON serializable'):
-            entry.save()

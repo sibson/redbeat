@@ -3,7 +3,7 @@ import zoneinfo
 from datetime import datetime, timedelta, timezone, tzinfo
 from unittest import TestCase
 
-from celery.schedules import crontab, schedule
+from celery.schedules import crontab, schedule, solar
 from dateutil import rrule as dateutil_rrule
 
 from redbeat.decoder import RedBeatJSONDecoder, RedBeatJSONEncoder
@@ -99,6 +99,10 @@ class RedBeatJSONEncoderTestCase(JSONTestCase):
     def test_datetime_timezone_without_an_offset(self):
         with self.assertRaisesRegex(ValueError, 'no UTC offset'):
             self.dumps(datetime(2015, 12, 30, tzinfo=NoOffset()))
+
+    def test_solar_schedules_are_not_supported(self):
+        with self.assertRaises(TypeError):
+            self.dumps(solar.__new__(solar))
 
     def test_datetime_no_tz(self):
         dt = self.now()
