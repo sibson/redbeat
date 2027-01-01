@@ -62,14 +62,14 @@ def reset():
     broker_client.flushall()
 
 
-def save_entries(count, every=60, due_in=lambda i: -60, make_schedule=schedule):
+def save_entries(due_in, every=60, run_at=None):
     now = direct_app.now()
-    for i in range(count):
+    for i, seconds in enumerate(due_in):
         RedBeatSchedulerEntry(
             f'bench-{i}',
             'tasks.bench',
-            make_schedule(every),
-            last_run_at=now + timedelta(seconds=due_in(i) - every),
+            run_at or schedule(every),
+            last_run_at=now + timedelta(seconds=seconds - every),
             app=direct_app,
         ).save()
 
@@ -77,7 +77,7 @@ def save_entries(count, every=60, due_in=lambda i: -60, make_schedule=schedule):
 def warm_scheduler(scheduler_cls=RedBeatScheduler, **kwargs):
     """Return a scheduler whose Redis and broker connections are already open."""
     reset()
-    save_entries(1)
+    save_entries([-60])
     scheduler = scheduler_cls(make_app(redbeat_lock_key=False), lazy=True, **kwargs)
     scheduler.tick()
     reset()
@@ -93,7 +93,7 @@ def timed(action):
 def bench_due(options):
     """One tick with every entry due."""
     scheduler = warm_scheduler()
-    save_entries(options.entries)
+    save_entries([-60] * options.entries)
     seconds = timed(scheduler.tick)
     sent = broker_client.llen('celery')
     return f'{options.entries} due entries: {seconds:.2f} s, {sent} sent'
@@ -114,7 +114,7 @@ def bench_steady(options):
     # the first due time leaves room for saving the entries
     lead = 1 + options.entries / 500
     phases = [lead + every * i / options.entries for i in range(options.entries)]
-    save_entries(options.entries, every, phases.__getitem__)
+    save_entries(phases, every)
     started = direct_app.now()
     deadline = time.monotonic() + seconds
     while (left := deadline - time.monotonic()) > 0:
@@ -149,14 +149,14 @@ def bench_rrule(options):
     """One tick of minutely rrules whose dtstart is 30 days ago."""
     scheduler = warm_scheduler()
     dtstart = direct_app.now() - timedelta(days=30)
-    save_entries(10, make_schedule=lambda _: rrule('MINUTELY', dtstart=dtstart))
+    save_entries([-60] * 10, run_at=rrule('MINUTELY', dtstart=dtstart))
     return f'10 minutely rrules, 30 days old: {timed(scheduler.tick):.2f} s'
 
 
 def bench_lock(options):
     """A tick that outlasts the lock timeout while a standby waits."""
     beats = [warm_scheduler(max_interval=1, lock_timeout=2) for _ in range(2)]
-    save_entries(options.entries)
+    save_entries([-60] * options.entries)
     for beat in beats:
         beat.lock_key = 'redbeat::lock'
     active, standby = beats
