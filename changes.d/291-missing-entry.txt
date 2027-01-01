@@ -1,2 +1,0 @@
-bugfix, beat logs an error instead of a warning when it drops an entry whose
-hash is missing from Redis, fixes #291

@@ -1,2 +1,0 @@
-feature, `redbeat.clear_schedule(app)` removes every entry saved at runtime
-and leaves static `beat_schedule` entries alone, fixes #98

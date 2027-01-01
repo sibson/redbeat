@@ -12,6 +12,7 @@ from celery.schedules import schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
+from redis.connection import Connection, SSLConnection
 from redis.exceptions import ConnectionError
 from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
 
@@ -410,6 +411,7 @@ class NamespacedOptionsRedBeatCase(AppCase):
 class InheritedClusterOptionsRedBeatCase(AppCase):
     config_dict = {
         'BROKER_URL': 'redis-cluster://redis-cluster:30001/0',
+        'REDBEAT_REDIS_USE_SSL': False,
         'BROKER_TRANSPORT_OPTIONS': {
             'startup_nodes': [{"host": "192.168.1.1", "port": "30001"}],
             'max_connections': 10,
@@ -461,6 +463,7 @@ class ClusterRedBeatCase(AppCase):
 class ClusterUrlRedBeatCase(AppCase):
     config_dict = {
         'REDBEAT_REDIS_URL': 'redis-cluster://redis-cluster:30001/0',
+        'REDBEAT_REDIS_USE_SSL': False,
         'REDBEAT_REDIS_OPTIONS': {
             'startup_nodes': [
                 {"host": "192.168.1.1", "port": "30001"},
@@ -484,11 +487,41 @@ class ClusterUrlRedBeatCase(AppCase):
             )
 
 
+class ClusterUrlWithoutStartupNodesCase(AppCase):
+    def setup(self):
+        pass
+
+    def test_connects_to_the_node_in_the_url(self):
+        for url, node in [
+            ('redis-cluster://192.168.1.1:7000/0', ('192.168.1.1', 7000)),
+            ('redis-cluster://192.168.1.1', ('192.168.1.1', 30001)),
+        ]:
+            with self.subTest(url=url):
+                self.setUp()
+                self.app.conf.update(redbeat_redis_url=url, redbeat_redis_use_ssl=False)
+                with mock.patch('redbeat.schedulers.RedisCluster') as redis_cluster:
+                    get_redis(app=self.app)
+                nodes = redis_cluster.call_args.kwargs['startup_nodes']
+                self.assertEqual([(n.host, n.port) for n in nodes], [node])
+
+    def test_startup_nodes_replace_a_url_listing_several_hosts(self):
+        self.app.conf.update(
+            redbeat_redis_url='redis-cluster://a:7000,b:7001/0',
+            redbeat_redis_use_ssl=False,
+            redbeat_redis_options={'startup_nodes': [{'host': '192.168.1.1', 'port': 7000}]},
+        )
+        with mock.patch('redbeat.schedulers.RedisCluster') as redis_cluster:
+            get_redis(app=self.app)
+        nodes = redis_cluster.call_args.kwargs['startup_nodes']
+        self.assertEqual([(n.host, n.port) for n in nodes], [('192.168.1.1', 7000)])
+
+
 class SentinelRedBeatCase(AppCase):
     config_dict = {
         'REDBEAT_KEY_PREFIX': 'rb-tests:',
         'redbeat_key_prefix': 'rb-tests:',
         'BROKER_URL': 'redis-sentinel://redis-sentinel:26379/0',
+        'REDBEAT_REDIS_USE_SSL': False,
         'CELERY_RESULT_BACKEND': 'redis-sentinel://redis-sentinel:26379/1',
     }
     BROKER_TRANSPORT_OPTIONS = {
@@ -571,35 +604,104 @@ class SentinelRedBeatCase(AppCase):
         assert client_connection_kwargs.get('username') == 'acl-user'
 
 
-class SentinelUseSSLCase(AppCase):
+class test_TLSSetting(AppCase):
     def setup(self):
         pass
 
-    def connection_class(self, **config):
-        self.app.conf.update(
-            redbeat_redis_url='redis-sentinel://redis-sentinel:26379/0',
-            redbeat_redis_options={'sentinels': [('192.168.1.1', 26379)]},
-            **config,
-        )
-        return get_redis(app=self.app).connection_pool.connection_class
+    def client(self, url, options=None, **config):
+        self.setUp()
+        self.app.conf.update(redbeat_redis_url=url, redbeat_redis_options=options or {}, **config)
+        return get_redis(app=self.app)
 
-    def test_true_turns_on_tls(self):
-        for setting in ('redbeat_redis_use_ssl', 'broker_use_ssl'):
-            with self.subTest(setting=setting):
-                self.setUp()
-                self.assertIs(
-                    self.connection_class(**{setting: True}), SentinelManagedSSLConnection
-                )
+    def sentinel_pools(self, options=None, **config):
+        options = {'sentinels': [('h1', 26379)], 'socket_timeout': 3, **(options or {})}
+        master = self.client('redis-sentinel://', options, **config)
+        return master.connection_pool, self.app.redbeat_sentinel.sentinels[0].connection_pool
 
-    def test_false_overrides_the_broker_setting(self):
-        self.assertIs(
-            self.connection_class(redbeat_redis_use_ssl=False, broker_use_ssl=True),
-            SentinelManagedConnection,
+    def cluster_kwargs(self, options=None, **config):
+        with mock.patch('redbeat.schedulers.RedisCluster') as redis_cluster:
+            self.client('redis-cluster://h1:7000', options, **config)
+        return redis_cluster.call_args.kwargs
+
+    def test_redis_and_rediss_urls_decide_tls_themselves(self):
+        for config in ({}, {'redbeat_redis_use_ssl': True}, {'redbeat_redis_use_ssl': False}):
+            for url, expected in (('redis://h1', Connection), ('rediss://h1', SSLConnection)):
+                with self.subTest(url=url, config=config):
+                    pool = self.client(url, **config).connection_pool
+                    self.assertIs(pool.connection_class, expected)
+
+    def test_sentinel_and_cluster_urls_need_an_explicit_setting(self):
+        urls = ('redis-sentinel://h1', 'sentinel://h1', 'redis+sentinel://h1', 'redis-cluster://h1')
+        for url in urls:
+            for config in ({}, {'redbeat_redis_use_ssl': None}, {'broker_use_ssl': False}):
+                with self.subTest(url=url, config=config):
+                    with self.assertRaisesRegex(ImproperlyConfigured, 'True.*False'):
+                        self.client(url, **config)
+
+    def test_beat_refuses_to_start_when_sentinel_has_no_setting(self):
+        self.app.conf.update(redbeat_redis_url='redis-sentinel://h1')
+        with self.assertRaises(ImproperlyConfigured):
+            RedBeatScheduler(app=self.app)
+
+    def test_sentinel_uses_tls_for_the_master_and_the_sentinels(self):
+        for config in ({'redbeat_redis_use_ssl': True}, {'broker_use_ssl': True}):
+            with self.subTest(config):
+                master, sentinel = self.sentinel_pools(**config)
+                self.assertIs(master.connection_class, SentinelManagedSSLConnection)
+                self.assertIs(sentinel.connection_class, SSLConnection)
+                self.assertEqual(sentinel.connection_kwargs['socket_timeout'], 3)
+
+    def test_sentinel_gets_the_ssl_options_on_both_connections(self):
+        options = {'sentinel_kwargs': {'password': 'pw'}}
+        for pool in self.sentinel_pools(options, redbeat_redis_use_ssl={'ssl_ca_certs': 'ca.pem'}):
+            self.assertTrue(issubclass(pool.connection_class, SSLConnection))
+            self.assertEqual(pool.connection_kwargs['ssl_ca_certs'], 'ca.pem')
+
+    def test_an_ssl_key_in_a_dict_cannot_turn_tls_off(self):
+        for use_ssl in ({'ssl': False}, True):
+            with self.subTest(use_ssl=use_ssl):
+                kwargs = self.cluster_kwargs({'ssl': False}, redbeat_redis_use_ssl=use_ssl)
+                self.assertIs(kwargs['ssl'], True)
+
+        for pool in self.sentinel_pools(redbeat_redis_use_ssl={'ssl': False}):
+            self.assertTrue(issubclass(pool.connection_class, SSLConnection))
+
+    def test_sentinel_without_tls(self):
+        master, sentinel = self.sentinel_pools(redbeat_redis_use_ssl=False, broker_use_ssl=True)
+        self.assertIs(master.connection_class, SentinelManagedConnection)
+        self.assertIs(sentinel.connection_class, Connection)
+
+    def test_sentinel_kwargs_win_for_the_sentinels(self):
+        master, sentinel = self.sentinel_pools(
+            {'sentinel_kwargs': {'ssl': False, 'socket_timeout': 1}}, redbeat_redis_use_ssl=True
         )
+        self.assertIs(master.connection_class, SentinelManagedSSLConnection)
+        self.assertEqual(master.connection_kwargs['socket_timeout'], 3)
+        self.assertIs(sentinel.connection_class, Connection)
+        self.assertEqual(sentinel.connection_kwargs['socket_timeout'], 1)
+
+    def test_sentinels_use_the_main_socket_timeout(self):
+        options = {'sentinel_kwargs': {'password': 'pw'}}
+        _, sentinel = self.sentinel_pools(options, redbeat_redis_use_ssl=False)
+        self.assertEqual(sentinel.connection_kwargs['socket_timeout'], 3)
+
+    def test_sentinels_keep_the_redis_py_default_socket_timeout(self):
+        with mock.patch('redbeat.schedulers.Sentinel') as sentinel:
+            self.client('redis-sentinel://h1', redbeat_redis_use_ssl=False)
+        self.assertNotIn('socket_timeout', sentinel.call_args.kwargs['sentinel_kwargs'])
+
+    def test_cluster_url(self):
+        self.assertIs(self.cluster_kwargs(redbeat_redis_use_ssl=True)['ssl'], True)
+        self.assertIs(self.cluster_kwargs({'ssl': True}, redbeat_redis_use_ssl=False)['ssl'], False)
+
+        kwargs = self.cluster_kwargs(redbeat_redis_use_ssl={'ssl_ca_certs': 'ca.pem'})
+        self.assertIs(kwargs['ssl'], True)
+        self.assertEqual(kwargs['ssl_ca_certs'], 'ca.pem')
 
 
 class SentinelSchemeAliasRedBeatCase(AppCase):
     config_dict = {
+        'REDBEAT_REDIS_USE_SSL': False,
         'REDBEAT_KEY_PREFIX': 'rb-tests:',
         'redbeat_key_prefix': 'rb-tests:',
     }
@@ -709,6 +811,7 @@ class SeparateOptionsForSchedulerCase(AppCase):
     config_dict = {
         'REDBEAT_KEY_PREFIX': 'rb-tests:',
         'REDBEAT_REDIS_URL': 'redis-sentinel://redis-sentinel:26379/0',
+        'REDBEAT_REDIS_USE_SSL': False,
         'REDBEAT_REDIS_OPTIONS': {
             'sentinels': [('192.168.1.1', 26379), ('192.168.1.2', 26379), ('192.168.1.3', 26379)],
             'password': '123',
@@ -859,6 +962,7 @@ class SentinelWithCredentialProvider(AppCase):
     config_dict = {
         'REDBEAT_KEY_PREFIX': 'rb-tests:',
         'REDBEAT_REDIS_URL': 'redis-sentinel://redis-sentinel:26379/0',
+        'REDBEAT_REDIS_USE_SSL': False,
         'REDBEAT_REDIS_OPTIONS': {
             'sentinels': [('192.168.1.1', 26379)],
             'service_name': 'master',

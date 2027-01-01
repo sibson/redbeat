@@ -2,6 +2,7 @@ import calendar
 import json
 import zoneinfo
 from datetime import datetime, timedelta, timezone
+from typing import Any, Protocol, cast
 
 from celery.schedules import crontab, schedule
 from dateutil.rrule import weekday
@@ -9,28 +10,40 @@ from dateutil.rrule import weekday
 from .schedules import rrule
 
 
-def to_timestamp(dt):
+class CrontabFields(Protocol):
+    _orig_minute: object
+    _orig_hour: object
+    _orig_day_of_week: object
+    _orig_day_of_month: object
+    _orig_month_of_year: object
+
+
+class IntervalFields(Protocol):
+    run_every: timedelta
+
+
+def to_timestamp(dt: datetime) -> int:
     """convert local tz aware datetime to seconds since the epoch"""
     return calendar.timegm(dt.utctimetuple())
 
 
-def get_utcoffset_minutes(dt):
+def get_utcoffset_minutes(dt: datetime) -> float:
     """calculates timezone utc offset, returns minutes relative to utc"""
     utcoffset = dt.utcoffset()
     return utcoffset.total_seconds() / 60 if utcoffset else 0
 
 
-def from_timestamp(seconds, tz_minutes=0):
+def from_timestamp(seconds: float, tz_minutes: float = 0) -> datetime:
     """convert seconds since the epoch to an UTC aware datetime"""
     tz = timezone(timedelta(minutes=tz_minutes)) if tz_minutes else timezone.utc
     return datetime.fromtimestamp(seconds, tz=tz)
 
 
 class RedBeatJSONDecoder(json.JSONDecoder):
-    def __init__(self, *args, **kargs):
+    def __init__(self, *args: Any, **kargs: Any) -> None:
         super().__init__(object_hook=self.dict_to_object, *args, **kargs)
 
-    def dict_to_object(self, d):
+    def dict_to_object(self, d: dict[str, Any]) -> object:
         if '__type__' not in d:
             return d
 
@@ -39,7 +52,7 @@ class RedBeatJSONDecoder(json.JSONDecoder):
         if objtype == 'datetime':
             zone = d.pop('timezone', 'UTC')
             try:
-                tzinfo = timezone(timedelta(minutes=(zone / 60)))
+                tzinfo: timezone | zoneinfo.ZoneInfo = timezone(timedelta(minutes=(zone / 60)))
             except TypeError:
                 tzinfo = zoneinfo.ZoneInfo(zone)
             return datetime(tzinfo=tzinfo, **d)
@@ -68,14 +81,17 @@ class RedBeatJSONDecoder(json.JSONDecoder):
 
 
 class RedBeatJSONEncoder(json.JSONEncoder):
-    def default(self, obj):
+    def default(self, obj: object) -> dict[str, Any]:
         if isinstance(obj, datetime):
             if obj.tzinfo is None:
-                timezone = 'UTC'
+                timezone: str | float = 'UTC'
             elif hasattr(obj.tzinfo, 'key'):
                 timezone = obj.tzinfo.key
             else:
-                timezone = obj.utcoffset().total_seconds()
+                offset = obj.utcoffset()
+                if offset is None:
+                    raise ValueError('timezone %r has no UTC offset' % obj.tzinfo)
+                timezone = offset.total_seconds()
 
             return {
                 '__type__': 'datetime',
@@ -90,17 +106,18 @@ class RedBeatJSONEncoder(json.JSONEncoder):
             }
 
         if isinstance(obj, crontab):
+            fields = cast(CrontabFields, obj)
             return {
                 '__type__': 'crontab',
-                'minute': obj._orig_minute,
-                'hour': obj._orig_hour,
-                'day_of_week': obj._orig_day_of_week,
-                'day_of_month': obj._orig_day_of_month,
-                'month_of_year': obj._orig_month_of_year,
+                'minute': fields._orig_minute,
+                'hour': fields._orig_hour,
+                'day_of_week': fields._orig_day_of_week,
+                'day_of_month': fields._orig_day_of_month,
+                'month_of_year': fields._orig_month_of_year,
             }
 
         if isinstance(obj, rrule):
-            res = {
+            res: dict[str, Any] = {
                 '__type__': 'rrule',
                 'freq': obj.freq,
                 'interval': obj.interval,
@@ -138,7 +155,7 @@ class RedBeatJSONEncoder(json.JSONEncoder):
         if isinstance(obj, schedule):
             return {
                 '__type__': 'interval',
-                'every': obj.run_every.total_seconds(),
+                'every': cast(IntervalFields, obj).run_every.total_seconds(),
                 'relative': bool(obj.relative),
             }
 

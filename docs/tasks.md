@@ -8,7 +8,7 @@ app.conf.beat_schedule = {
     'add-every-30-seconds': {
         'task': 'tasks.add',
         'schedule': 30.0,
-        'args': (16, 16)
+        'args': (16, 16),
     },
 }
 ```
@@ -229,8 +229,9 @@ app.conf.task_routes = {'proj.tasks.some_task': {'queue': 'my_queue'}}
 Set the queue on the entry itself with `options` (see [beat entry fields][beat-entry-fields]):
 
 ```python
-entry = RedBeatSchedulerEntry('task-name', 'proj.tasks.some_task', interval,
-                              options={'queue': 'my_queue'}, app=app)
+entry = RedBeatSchedulerEntry(
+    'task-name', 'proj.tasks.some_task', interval, options={'queue': 'my_queue'}, app=app
+)
 entry.save()
 ```
 

@@ -153,7 +153,7 @@ assertion runs.
 ```
 python -m unittest tests.test_issue_NNN -v   # must report expected failure
 python -m unittest discover tests            # everything else still green
-make lint                                    # flake8 + black + isort
+make lint                                    # ruff + mypy
 ```
 
 ## Repro evidence beyond the unit test

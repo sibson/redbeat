@@ -1,2 +1,0 @@
-bugfix, importing redbeat while beat runs another scheduler logs a warning
-instead of raising `AttributeError`, fixes #342

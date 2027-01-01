@@ -4,13 +4,17 @@
 # Copyright 2015 Marc Sibson
 
 
+from collections.abc import Mapping
+from typing import Any, Literal, Protocol, get_args
+
 import redis.exceptions
 from celery.utils.log import get_logger
 
 logger = get_logger('celery.beat')
 
-KEY_EXPIRY_CHECK_MODES = ('ignore', 'warn', 'error', 'raise')
-DEFAULT_KEY_EXPIRY_CHECK = 'error'
+KeyExpiryCheckMode = Literal['ignore', 'warn', 'error', 'raise']
+KEY_EXPIRY_CHECK_MODES: tuple[KeyExpiryCheckMode, ...] = get_args(KeyExpiryCheckMode)
+DEFAULT_KEY_EXPIRY_CHECK: KeyExpiryCheckMode = 'error'
 
 EVICTABLE_MESSAGE = (
     "Redis%s is configured with maxmemory %s and maxmemory-policy '%s', which lets "
@@ -23,7 +27,13 @@ class RedBeatKeyExpiryError(RuntimeError):
     """Redis is configured to let RedBeat's keys be evicted."""
 
 
-def check_key_expiry(client, mode=DEFAULT_KEY_EXPIRY_CHECK):
+class ConfigReader(Protocol):
+    def config_get(self, pattern: str) -> Mapping[Any, Any]: ...
+
+
+def check_key_expiry(
+    client: ConfigReader, mode: KeyExpiryCheckMode = DEFAULT_KEY_EXPIRY_CHECK
+) -> list[str]:
     """Report Redis configuration that lets RedBeat's keys disappear."""
     if mode == 'ignore':
         return []
@@ -52,8 +62,8 @@ def check_key_expiry(client, mode=DEFAULT_KEY_EXPIRY_CHECK):
     return findings
 
 
-def _find_evictable_policies(config):
-    evicting = {}
+def _find_evictable_policies(config: Mapping[Any, Any]) -> list[str]:
+    evicting: dict[tuple[int, str], list[str]] = {}
     for node, node_config in _per_node(config):
         try:
             maxmemory = int(node_config.get('maxmemory') or 0)
@@ -76,18 +86,18 @@ def _find_evictable_policies(config):
     ]
 
 
-def _per_node(config):
+def _per_node(config: Mapping[Any, Any]) -> list[tuple[str, Mapping[str, str]]]:
     # a cluster client answers CONFIG GET with a reply per node
-    if not isinstance(config, dict) or not config:
+    if not isinstance(config, Mapping) or not config:
         return []
 
-    if all(isinstance(value, dict) for value in config.values()):
+    if all(isinstance(value, Mapping) for value in config.values()):
         return sorted(config.items())
 
     return [('', config)]
 
 
-def _describe(nodes):
+def _describe(nodes: list[str]) -> str:
     names = sorted(node for node in nodes if node)
     if not names:
         return ''

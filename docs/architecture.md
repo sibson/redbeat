@@ -200,6 +200,10 @@ Backend choice is in `get_redis()`; user setup is in
 [Sentinel support](config.md#sentinel-support) and
 [Redis Cluster support](config.md#redis-cluster-support).
 
+- Sentinel and `redis-cluster://` URLs do not say whether to use TLS, so
+  `get_redis()` raises `ImproperlyConfigured` unless `redbeat_redis_use_ssl` is
+  set. There is no TLS default because trying TLS on a server without it can hang
+  rather than fail.
 - Every client `get_redis()` builds must set `decode_responses=True`:
   members and statics are compared as `str` with `beat_schedule` names.
 - `retry_period` wraps only direct method calls in `RetryingConnection`.
