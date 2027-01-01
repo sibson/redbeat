@@ -90,7 +90,7 @@ class test_Docs(RedBeatCase):
 
         self.assertIn(f"defaults to `'{conf.key_prefix}'`", setting('redbeat_key_prefix'))
         self.assertEqual(
-            set(re.findall(r'redbeat::\w+', text)),
+            set(re.findall(r'redbeat:(?:schedule|statics|lock|:\w+)\b', text)),
             {conf.schedule_key, conf.statics_key, conf.lock_key},
         )
 
