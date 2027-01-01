@@ -31,7 +31,8 @@ edit `CHANGES.txt` in a PR: the release PR folds the fragments into it.
 
 Tests live in topical files -- `test_entry.py`, `test_scheduler.py`,
 `test_json.py`, `test_schedules.py`, `test_config.py`, `test_checks.py`,
-`test_utils.py`. A `tests/test_issue_NNN.py`
+`test_utils.py`, and `test_docs.py` for values the docs repeat from the code.
+A `tests/test_issue_NNN.py`
 is a triage artifact, not a permanent home: it exists so an open issue has a
 runnable reproduction attached to it. When you fix the underlying bug, move the
 test into the topical file, drop its `@unittest.expectedFailure` marker, and
