@@ -1,9 +1,10 @@
+import json
 import ssl
 import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta
 from unittest import mock
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytz
 from celery.beat import DEFAULT_MAX_INTERVAL, Service
@@ -26,6 +27,7 @@ from redbeat.schedulers import (
     ensure_conf,
     get_redis,
 )
+from redbeat.schedules import rrule
 from tests.basecase import AppCase, RedBeatCase
 
 
@@ -289,34 +291,108 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         with self.assertRaises(AttributeError):
             self.s.tick()
 
+    def create_overdue_entry(self, **kwargs):
+        last_run_at = self.app.now() - timedelta(hours=1)
+        return self.create_entry(last_run_at=last_run_at, **kwargs).save()
 
-class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
-    @patch.object(RedBeatSchedulerEntry, "from_key")
-    @patch.object(RedBeatSchedulerEntry, "save")
-    def test_update_from_dict_fetch_redis_entry(
-        self, mock_entry_save: MagicMock, mock_from_key: MagicMock
-    ) -> None:
-        mock_entry_from_redis_key = mock_from_key.return_value
-        mock_entry_from_redis_key.last_run_at = datetime.now()
+    def test_disabled_entry_is_not_sent(self):
+        self.create_overdue_entry(enabled=False)
 
-        self.s.update_from_dict(
-            dict_={'task_name': {'task': 'tasks.task_name', 'schedule': timedelta(seconds=30)}}
-        )
+        with patch.object(self.s, 'send_task') as send_task:
+            self.s.tick()
 
-        mock_from_key.assert_called_once_with("rb-tests:task_name", app=self.app)
+        send_task.assert_not_called()
 
-        mock_entry_save.assert_called_once()
+    def test_failed_publish_advances_the_entry_and_sends_the_rest(self):
+        entries = [self.create_overdue_entry(name=name) for name in ('a', 'b')]
 
-    @patch.object(RedBeatSchedulerEntry, "from_key")
-    @patch.object(RedBeatSchedulerEntry, "save")
-    def test_update_from_dict(self, mock_entry_save: MagicMock, mock_from_key: MagicMock) -> None:
-        mock_from_key.side_effect = [KeyError()]
+        with patch.object(self.s, 'send_task', side_effect=[OSError('broker'), None]) as send_task:
+            with self.assertLogs('celery.beat', level='ERROR'):
+                self.s.tick()
 
-        self.s.update_from_dict(
-            dict_={'task_name': {'task': 'tasks.task_name', 'schedule': timedelta(seconds=30)}}
-        )
+        self.assertEqual(send_task.call_count, 2)
+        for entry in entries:
+            loaded = RedBeatSchedulerEntry.from_key(entry.key, app=self.app)
+            self.assertEqual(loaded.total_run_count, 1)
+            self.assertGreater(loaded.last_run_at, entry.last_run_at)
 
-        mock_entry_save.assert_called_once()
+    def test_ended_rrule_is_not_loaded(self):
+        ended = rrule('DAILY', dtstart=datetime(2020, 1, 1), count=1, app=self.app)
+        entry = self.create_entry(s=ended).save()
+
+        schedule_key = self.app.redbeat_conf.schedule_key
+        self.assertEqual(self.app.redbeat_redis.zscore(schedule_key, entry.key), -1)
+        self.assertEqual(self.s.schedule, {})
+
+    def test_entry_written_by_another_program_is_sent(self):
+        key = RedBeatSchedulerEntry.generate_key(self.app, 'direct')
+        definition = {
+            'name': 'direct',
+            'task': 'tasks.direct',
+            'args': [1],
+            'kwargs': {'k': 2},
+            'options': {'queue': 'q'},
+            'schedule': {'__type__': 'interval', 'every': 60, 'relative': False},
+            'enabled': True,
+        }
+        redis = self.app.redbeat_redis
+        redis.hset(key, 'definition', json.dumps(definition))
+        redis.zadd(self.app.redbeat_conf.schedule_key, {key: 0})
+
+        with patch.object(self.s, 'send_task') as send_task:
+            self.s.tick()
+
+        send_task.assert_called_once()
+        self.assertEqual(send_task.call_args.args, ('tasks.direct', [1], {'k': 2}))
+        self.assertEqual(send_task.call_args.kwargs['queue'], 'q')
+
+
+class test_RedBeatScheduler_setup_schedule(RedBeatSchedulerTestBase):
+    def load(self, name):
+        return RedBeatSchedulerEntry.from_name(name, app=self.app)
+
+    def test_restart_updates_the_definition_and_keeps_last_run_at(self):
+        self.app.conf.beat_schedule = {'static': {'task': 'tasks.old', 'schedule': 60}}
+        self.s.setup_schedule()
+        ran = self.load('static').next()
+
+        self.app.conf.beat_schedule = {'static': {'task': 'tasks.new', 'schedule': 3600}}
+        self.s.setup_schedule()
+
+        loaded = self.load('static')
+        self.assertEqual(loaded.task, 'tasks.new')
+        self.assertEqual(loaded.schedule.run_every, timedelta(hours=1))
+        self.assertEqual(loaded.last_run_at, ran.last_run_at)
+        self.assertEqual(loaded.total_run_count, 1)
+
+    def test_restart_scores_the_entry_from_its_last_run(self):
+        self.app.conf.beat_schedule = {'static': {'task': 'tasks.static', 'schedule': 3600}}
+        self.s.setup_schedule()
+        self.load('static').reschedule(self.app.now() - timedelta(hours=2))
+
+        self.s.setup_schedule()
+
+        self.assertIn('static', self.s.schedule)
+
+    def test_invalid_entry_is_logged_and_the_rest_are_stored(self):
+        with self.assertLogs('celery.beat', level='ERROR') as logs:
+            self.s.update_from_dict(
+                {
+                    'invalid': {'unknown': 1},
+                    'valid': {'task': 'tasks.valid', 'schedule': 60},
+                }
+            )
+
+        self.assertEqual(1, len(logs.output))
+        self.assertIn("'invalid'", logs.output[0])
+        self.assertEqual(self.load('valid').task, 'tasks.valid')
+
+    def test_backend_cleanup_is_stored(self):
+        self.app.conf.result_expires = 3600
+        with patch.object(self.app.backend, 'supports_autoexpire', False):
+            self.s.setup_schedule()
+
+        self.assertEqual(self.load('celery.backend_cleanup').task, 'celery.backend_cleanup')
 
 
 class NotSentinelRedBeatCase(AppCase):
@@ -1039,6 +1115,12 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
     def test_acquires_lock(self):
         acquire_distributed_beat_lock(self.sender)
         self.assertTrue(self.s.lock.owned())
+
+    def test_standby_tries_the_lock_every_loop_interval(self):
+        with patch.object(self.app.redbeat_redis, 'lock') as lock:
+            acquire_distributed_beat_lock(self.sender)
+
+        self.assertEqual(lock.call_args.kwargs['sleep'], self.s.max_interval)
 
     def test_connection_error_logs_the_cause_and_stops_beat(self):
         self.redis_server.connected = False

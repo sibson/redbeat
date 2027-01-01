@@ -169,6 +169,17 @@ class test_RedBeatEntry(RedBeatCase):
         score = self.app.redbeat_redis.zrank(self.app.redbeat_conf.schedule_key, initial.key)
         self.assertIsNone(score)
 
+    def test_reschedule_stores_the_time_and_the_score(self):
+        entry = self.create_entry(run_every=3600).save()
+        half_an_hour_ago = self.app.now() - timedelta(minutes=30)
+
+        entry.reschedule(half_an_hour_ago)
+
+        loaded = RedBeatSchedulerEntry.from_key(entry.key, app=self.app)
+        self.assertEqual(loaded.last_run_at, half_an_hour_ago)
+        score = self.app.redbeat_redis.zscore(self.app.redbeat_conf.schedule_key, entry.key)
+        self.assertAlmostEqual(score, half_an_hour_ago.timestamp() + 3600, delta=2)
+
     def test_due_at_never_run(self):
         entry = self.create_entry(last_run_at=datetime.min)
 
