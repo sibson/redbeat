@@ -43,7 +43,7 @@ class test_Docs(RedBeatCase):
         meta = RedBeatSchedulerEntry.decode_meta(sample)
         ran_before = {**meta, 'total_run_count': meta['total_run_count'] - 1}
 
-        entry = self.create_entry(**ran_before).next(last_run_at=meta['last_run_at'])
+        entry = self.create_entry(**ran_before).save().next(last_run_at=meta['last_run_at'])
 
         self.assertEqual(self.stored(entry, 'meta'), json.loads(sample))
 
