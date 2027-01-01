@@ -90,11 +90,11 @@ entry.
 
 A disabled entry can still have a due time as its score, for example when it
 was saved by RedBeat 2.5.0 or older, disabled directly in the hash, or disabled
-while beat was sending it. Once that time passes, beat wakes every 5 s to reload
-it until it is saved again. Beat does not correct the score itself: the entry
-could be enabled between the load and the write, and the `-1` would then hide
-it. Programs that set `enabled` only in the hash also rely on that score to turn
-the entry back on.
+while beat was sending it. Once that time is within `beat_max_loop_interval`,
+beat can wake every 5 s to reload it until it is saved again. Beat does not
+correct the score itself: the entry could be enabled between the load and the
+write, and the `-1` would then hide it. Programs that set `enabled` only in the
+hash also rely on that score to turn the entry back on.
 
 ## Startup
 
