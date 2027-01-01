@@ -29,8 +29,8 @@ class test_Docs(RedBeatCase):
 
         self.assertTrue(samples)
         for sample in samples:
-            with self.subTest(sample):
-                definition = RedBeatSchedulerEntry.decode_definition(sample)
+            definition = RedBeatSchedulerEntry.decode_definition(sample)
+            with self.subTest(definition['name']):
                 entry = RedBeatSchedulerEntry(app=self.app, **definition).save()
 
                 stored = self.stored(entry, 'definition')
