@@ -17,9 +17,8 @@ definition and metadata.
 - **The sorted-set member is the full entry key**, not the task name, and
   the definition's `name` must match it
   ([direct insert](tasks.md#creating-tasks)): `next()` writes meta and score
-  to `prefix + name`, so an entry under any other key would stay due and be
-  sent on every tick. The tick skips one as invalid; `from_key()` does not
-  check.
+  to `prefix + name`. The tick skips an entry that breaks this; `from_key()`
+  does not check.
 - **The score is an index, not the truth.** `is_due()` on the loaded hash
   decides whether an entry runs; the score only decides when beat looks at
   it. A wrong score costs reloads or delay, never a wrong decision.
