@@ -140,6 +140,27 @@ Keep the margin well above your slowest tick. A deployment with only `15`
 seconds of margin (timeout `45`, loop interval `30`) reported beat exiting
 with `LockNotOwnedError` roughly every 46 minutes, see [issue #230][issue-230].
 
+## `redbeat_send_threads`
+
+How many threads beat uses to send due tasks. Defaults to `1`: beat sends them one
+after another, and each waits for Redis and then for the broker. With thousands of
+tasks due together on a slow network, a tick can then take minutes.
+
+```python
+redbeat_send_threads = 10
+broker_pool_limit = 10  # Celery's default; threads beyond it wait for a connection
+```
+
+Before you raise it:
+
+- **A crash can lose more runs.** Beat records a run before it sends the task, so
+  a beat that is killed, or loses its broker connection, loses the runs it was
+  sending: at most one with one thread, and up to one per thread with more. A
+  normal stop (`SIGTERM`) finishes the sends in progress.
+- Tasks that are due together are sent in no particular order.
+- Handlers for signals such as `before_task_publish`, and any scheduler or entry
+  methods you override, run in several threads at once.
+
 ## High Availability
 
 Redbeat use a lock in redis to prevent multiple node running.

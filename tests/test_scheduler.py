@@ -1,5 +1,7 @@
 import json
 import ssl
+import threading
+import time
 import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta
@@ -299,6 +301,38 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         args, kwargs = send_task.call_args
         self.assertEqual(args, (entry.task, entry.args, entry.kwargs))
         self.assertIs(kwargs['producer'], self.s.producer)
+
+    def save_overdue(self, count):
+        hour_ago = self.app.now() - timedelta(hours=1)
+        return [
+            self.create_entry(name=f'due-{i}', last_run_at=hour_ago).save() for i in range(count)
+        ]
+
+    def test_send_threads_send_at_the_same_time(self):
+        self.app.redbeat_conf.send_threads = 3
+        entries = self.save_overdue(6)
+        others = threading.Barrier(3, timeout=5)
+
+        with patch.object(self.s, 'send_task', side_effect=lambda *a, **k: others.wait()) as send:
+            sleep = self.s.tick()
+
+        self.assertEqual(send.call_count, 6)
+        # one producer is one connection, which threads cannot share
+        self.assertEqual({call.kwargs['producer'] for call in send.call_args_list}, {None})
+        for entry in entries:
+            loaded = RedBeatSchedulerEntry.from_key(entry.key, app=self.app)
+            self.assertEqual(loaded.total_run_count, 1)
+        self.assertLessEqual(sleep, self.s.max_interval)
+
+    def test_one_failed_send_in_a_thread_does_not_stop_the_others(self):
+        self.app.redbeat_conf.send_threads = 2
+        self.save_overdue(3)
+
+        with patch.object(self.s, 'send_task', side_effect=[OSError, None, None]) as send_task:
+            with self.assertLogs('celery.beat', level='ERROR'):
+                self.s.tick()
+
+        self.assertEqual(send_task.call_count, 3)
 
     def test_due_next_never_run(self):
         self.create_entry(name='next', s=due_next).save()
@@ -1228,6 +1262,38 @@ class RedBeatStartupAcquiresLock(RedBeatSchedulerTestBase):
             self.assertRaises(ConnectionError, self.s.tick)
 
         send_task.assert_called_once()
+
+    def test_a_send_that_outlasts_the_lock_in_a_thread_renews_it(self):
+        self.app.redbeat_conf.send_threads = 2
+        acquire_distributed_beat_lock(self.sender)
+        self.create_overdue('a')
+        renewed = threading.Event()
+
+        def stall(*args, **kwargs):
+            self.let_lock_run_low()
+            with patch.object(self.s.lock, 'extend', side_effect=lambda *a, **k: renewed.set()):
+                self.assertTrue(renewed.wait(5))
+
+        with patch.object(self.s, 'send_task', side_effect=stall):
+            self.s.tick()
+
+        self.assertTrue(renewed.is_set())
+
+    def test_lock_lost_during_a_threaded_tick_stops_sending(self):
+        self.app.redbeat_conf.send_threads = 2
+        acquire_distributed_beat_lock(self.sender)
+        redis = get_redis(app=self.app)
+        self.create_overdue(*(f'task-{i}' for i in range(50)))
+
+        def stall(*args, **kwargs):
+            redis.set(self.s.lock_key, 'another-beat')
+            self.s._lock_extended_at -= self.s.lock_timeout
+            time.sleep(0.01)
+
+        with patch.object(self.s, 'send_task', side_effect=stall) as send_task:
+            self.assertRaises(SystemExit, self.s.tick)
+
+        self.assertLess(send_task.call_count, 10)
 
     def test_lock_lost_during_a_tick_stops_sending(self):
         acquire_distributed_beat_lock(self.sender)

@@ -1,0 +1,3 @@
+feature, `redbeat_send_threads` sends due tasks from several threads, which
+shortens a tick with many due tasks on a slow network. It is off by default,
+because a crash can then lose up to one run per thread

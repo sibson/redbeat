@@ -8,6 +8,7 @@ import json
 import ssl
 import time
 import warnings
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import MINYEAR, datetime, timezone
 from typing import Any, Literal
 
@@ -331,6 +332,7 @@ class RedBeatConfig:
         if self.lock_key and not self.lock_key.startswith(self.key_prefix):
             self.lock_key = self.key_prefix + self.lock_key
         self.lock_timeout: float | None = self.either_or('redbeat_lock_timeout', None)
+        self.send_threads: int = self.either_or('redbeat_send_threads', 1)
         self.key_expiry_check = self._key_expiry_check_mode()
 
     def _warn_deprecated(self, message: str) -> None:
@@ -748,17 +750,35 @@ class RedBeatScheduler(Scheduler):
         if self.lock and time.monotonic() - self._lock_extended_at > self.lock_timeout / 3:
             self._extend_lock()
 
+    def _send_in_threads(self, entries):
+        pool = ThreadPoolExecutor(ensure_conf(self.app).send_threads)
+        try:
+            # without a producer, each send borrows one from Celery's pool; threads
+            # cannot share a connection
+            futures = [pool.submit(self.maybe_due, entry) for entry in entries]
+            for future in futures:
+                self._renew_lock()
+                while not wait([future], timeout=1).done:
+                    self._renew_lock()
+            return [future.result() for future in futures if future.result()]
+        finally:
+            # after a lost lock or a signal, do not send what is still queued
+            pool.shutdown(cancel_futures=True)
+
     def tick(self, min=min, **kwargs):
         if self.lock_key:
             self._extend_lock()
 
         remaining_times = []
         try:
-            for entry in self.schedule.values():
-                self._renew_lock()
-                next_time_to_run = self.maybe_due(entry, **self._maybe_due_kwargs)
-                if next_time_to_run:
-                    remaining_times.append(next_time_to_run)
+            if ensure_conf(self.app).send_threads > 1:
+                remaining_times = self._send_in_threads(self.schedule.values())
+            else:
+                for entry in self.schedule.values():
+                    self._renew_lock()
+                    next_time_to_run = self.maybe_due(entry, **self._maybe_due_kwargs)
+                    if next_time_to_run:
+                        remaining_times.append(next_time_to_run)
         except RuntimeError:
             logger.debug('beat: RuntimeError', exc_info=True)
 
