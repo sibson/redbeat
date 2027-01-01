@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, Mock, patch
 import pytz
 from celery.beat import DEFAULT_MAX_INTERVAL, Service
 from celery.exceptions import ImproperlyConfigured
-from celery.schedules import schedstate, schedule
+from celery.schedules import crontab, schedstate, schedule
 from celery.utils.time import maybe_timedelta
 from redis import CredentialProvider
 from redis.cluster import ClusterNode
@@ -241,9 +241,9 @@ class test_invalid_hash(RedBeatSchedulerTestBase):
             with self.assertRaises(ConnectionError):
                 self.s.tick()
 
-    def update_static_entry(self):
+    def update_static_entry(self, when=60):
         with self.assertLogs('celery.beat', level='ERROR'):
-            self.s.update_from_dict({'bad': {'task': 'tasks.fixed', 'schedule': 60}})
+            self.s.update_from_dict({'bad': {'task': 'tasks.fixed', 'schedule': when}})
 
     def test_invalid_definition_is_replaced_from_beat_schedule(self):
         key = self.store_raw('{not json')
@@ -253,22 +253,17 @@ class test_invalid_hash(RedBeatSchedulerTestBase):
         self.assertEqual(RedBeatSchedulerEntry.from_key(key, app=self.app).task, 'tasks.fixed')
 
     def test_invalid_meta_of_a_static_entry_is_kept(self):
-        for last_run_at in [
-            '2026-01-01T00:00:00Z',
-            {
-                '__type__': 'datetime',
-                'year': 9999,
-                'month': 12,
-                'day': 31,
-                'hour': 23,
-                'minute': 59,
-            },
+        last_day = {'__type__': 'datetime', 'year': 9999, 'month': 12, 'day': 31, 'hour': 23}
+        for last_run_at, when in [
+            ('2026-01-01T00:00:00Z', 60),
+            (last_day, 86400),
+            (last_day, crontab(0, 0, day_of_month='1')),
         ]:
-            with self.subTest(last_run_at):
+            with self.subTest(last_run_at=last_run_at, when=when):
                 meta = json.dumps({'last_run_at': last_run_at})
                 key = self.store(meta=meta)
 
-                self.update_static_entry()
+                self.update_static_entry(when)
 
                 self.assertEqual(self.client.hget(key, 'meta'), meta)
                 self.assertIn('tasks.fixed', self.client.hget(key, 'definition'))
