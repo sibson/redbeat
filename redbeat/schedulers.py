@@ -432,10 +432,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         if self.last_run_at is None:
             return datetime(MINYEAR, 1, 2, tzinfo=self.schedule.tz)
 
-        if getattr(self.schedule, 'relative', False):
-            return self.last_run_at.astimezone(self.schedule.tz)
-
-        return self.last_run_at
+        return self.last_run_at.astimezone(self.schedule.tz)
 
     @staticmethod
     def load_definition(key, app=None, definition=None):

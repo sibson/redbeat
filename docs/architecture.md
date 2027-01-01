@@ -92,12 +92,11 @@ Not everything is UTC. Each value has one rule:
   and by `to_timestamp()`, as Celery's `maybe_make_aware` does.
 - **The score is UTC epoch seconds**, whatever the app timezone.
 - **`last_run_at` is UTC, in Redis and on the entry.** The entry's setter
-  converts, whatever zone was stored or passed. Celery before 5.7.0 cannot
-  take that: its `crontab` compares the value's own day and hour with now in
-  the app timezone.
-- **A `relative` interval gets `last_run_at` in the app timezone.** Celery
-  rounds its due time in the zone of the value it is given, so a UTC value
-  would run a daily one at UTC midnight instead of local midnight.
+  converts, whatever zone was stored or passed.
+- **A schedule gets `last_run_at` in the app timezone.** A `relative`
+  interval rounds its due time in the zone of the value it is given, so a UTC
+  value would run a daily one at UTC midnight. A custom schedule class may
+  read the day or hour from it.
 - **Add and subtract in UTC.** A `timedelta` added to a `ZoneInfo` datetime
   moves the wall clock, not elapsed time, and drops `fold`. `due_at`
   converts first.

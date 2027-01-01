@@ -294,6 +294,23 @@ class test_RedBeatEntryDST(RedBeatCase):
 
         self.assertEqual(meta['last_run_at']['timezone'], 'UTC')
 
+    def test_schedules_get_last_run_at_in_the_app_timezone(self):
+        given = []
+
+        class RecordingSchedule(schedule):
+            def remaining_estimate(self, last_run_at):
+                given.append(last_run_at)
+                return super().remaining_estimate(last_run_at)
+
+        last_run_at = datetime(2027, 7, 1, 7, 0, tzinfo=timezone.utc)
+        entry = self.create_entry(s=RecordingSchedule(60), last_run_at=last_run_at)
+
+        entry.is_due()
+        entry.due_at
+
+        self.assertEqual(given, [last_run_at] * 2)
+        self.assertEqual([dt.tzinfo for dt in given], [self.app.timezone] * 2)
+
     def test_last_run_at_stored_in_another_zone_loads_as_utc(self):
         entry = self.create_entry().save()
         stored = datetime(2027, 7, 1, 9, 0, tzinfo=ZoneInfo('Europe/Paris'))
