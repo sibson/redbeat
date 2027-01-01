@@ -46,6 +46,8 @@ logger = get_logger('celery.beat')
 REDBEAT_REDIS_KEY = "redbeat_redis"
 REDBEAT_SENTINEL_KEY = "redbeat_sentinel"
 
+RESERVE_RETRY_DELAY = 5.0
+
 
 class RetryingConnection:
     """A proxy for the Redis connection that delegates all the calls to
@@ -694,6 +696,15 @@ class RedBeatScheduler(Scheduler):
             logger.info('Scheduler: Sending due task %s (%s)', entry.name, entry.task)
             try:
                 result = self.apply_async(entry, **kwargs)
+            except (redis.exceptions.RedisError, redis.exceptions.RedisClusterException) as exc:
+                delay = min(next_time_to_run or RESERVE_RETRY_DELAY, RESERVE_RETRY_DELAY)
+                logger.exception(
+                    'beat: Could not reserve %s, trying again in %.1f seconds: %s',
+                    entry.name,
+                    delay,
+                    exc,
+                )
+                return delay
             except Exception as exc:
                 logger.exception('Scheduler: Message Error: %s', exc)
             else:

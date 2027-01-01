@@ -1,0 +1,2 @@
+bugfix, when Redis fails just before beat sends a due task, beat tries that task
+again within 5 seconds instead of after up to `beat_max_loop_interval`, fixes #422
