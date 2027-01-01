@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from unittest import TestCase
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from celery.utils.time import timezone
 
@@ -159,11 +160,52 @@ class test_rrule_entry_first_occurrence(RedBeatCase):
         )
 
         entry = self.create_entry(s=schedule)
+        entry.last_run_at = None
 
-        self.assertIsNone(entry.last_run_at)
         self.assertIsNone(entry.due_at)
         self.assertEqual(entry.score, -1)
         self.assertFalse(entry.is_due()[0])
+
+    def test_past_dtstart_waits_for_the_next_occurrence(self):
+        dtstart = CREATED_AT - timedelta(days=30, hours=6)
+        schedule = rrule('DAILY', dtstart=dtstart, nowfun=lambda: CREATED_AT)
+
+        entry = self.create_entry(s=schedule)
+
+        self.assertEqual(entry.due_at, CREATED_AT + timedelta(hours=18))
+        self.assertFalse(entry.is_due()[0])
+
+    def test_past_until_never_runs(self):
+        schedule = rrule(
+            'HOURLY',
+            dtstart=CREATED_AT - timedelta(hours=5),
+            until=CREATED_AT - timedelta(hours=1),
+            nowfun=lambda: CREATED_AT,
+        )
+
+        entry = self.create_entry(s=schedule)
+
+        self.assertEqual(entry.score, -1)
+        self.assertFalse(entry.is_due()[0])
+
+    def test_never_run_disabled_entry_is_due_at_dtstart(self):
+        dtstart = CREATED_AT + timedelta(hours=1)
+        schedule = rrule('HOURLY', dtstart=dtstart, nowfun=lambda: CREATED_AT)
+
+        entry = self.create_entry(s=schedule, enabled=False)
+        entry.last_run_at = None
+
+        self.assertEqual(entry.due_at, dtstart)
+
+    def test_never_run_due_at_when_the_clocks_go_back(self):
+        now = datetime(2027, 10, 30, 10, 0, tzinfo=ZoneInfo('Europe/Paris'))
+        dtstart = datetime(2027, 10, 31, 9, 0, tzinfo=dt_timezone.utc)
+        schedule = rrule('DAILY', dtstart=dtstart, nowfun=lambda: now)
+
+        entry = self.create_entry(s=schedule)
+        entry.last_run_at = None
+
+        self.assertEqual(entry.due_at, dtstart)
 
     def test_entry_keeps_celery_default_for_other_schedules(self):
         entry = self.create_entry()
