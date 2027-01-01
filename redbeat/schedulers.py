@@ -571,9 +571,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             self.last_run_at or datetime(MINYEAR, 1, 2, tzinfo=self.schedule.tz)
         )
         if is_due and getattr(self.schedule, 'relative', False):
-            remaining = self.schedule.remaining_estimate(self._default_now())
-            if remaining and remaining.total_seconds() > 0:
-                next_time_to_run = remaining.total_seconds()
+            _, next_time_to_run = self.schedule.is_due(self._default_now())
 
         return schedstate(is_due, next_time_to_run)
 

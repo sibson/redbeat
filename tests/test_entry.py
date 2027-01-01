@@ -211,17 +211,14 @@ class test_RedBeatEntry(RedBeatCase):
     def test_relative_interval_below_a_second_keeps_its_interval(self):
         self.assertEqual(self.is_due_at(90.2, run_every=0.5, relative=True), (True, 0.5))
 
-    def test_custom_relative_schedule_with_a_plain_tuple_and_no_more_runs(self):
-        class last_run(schedule):
-            def remaining_estimate(self, last_run_at):
-                return None
-
+    def test_custom_relative_schedule_that_returns_a_plain_tuple(self):
+        class custom(schedule):
             def is_due(self, last_run_at):
-                return True, 60
+                return True, 42
 
-        entry = self.create_entry(s=last_run(run_every=60, relative=True))
+        entry = self.create_entry(s=custom(run_every=60, relative=True))
 
-        self.assertEqual(entry.is_due(), (True, 60))
+        self.assertEqual(entry.is_due(), (True, 42))
 
     def test_score(self):
         run_every = 61 * 60
