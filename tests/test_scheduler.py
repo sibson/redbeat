@@ -737,6 +737,12 @@ class test_TLSSetting(AppCase):
                     pool = self.client(url, **config).connection_pool
                     self.assertIs(pool.connection_class, expected)
 
+    def test_every_client_decodes_responses(self):
+        for url in ('redis://h1', 'rediss://h1', 'sentinel://h1'):
+            with self.subTest(url=url):
+                pool = self.client(url, redbeat_redis_use_ssl=False).connection_pool
+                self.assertIs(pool.connection_kwargs['decode_responses'], True)
+
     def test_sentinel_and_cluster_urls_need_an_explicit_setting(self):
         urls = ('redis-sentinel://h1', 'sentinel://h1', 'redis+sentinel://h1', 'redis-cluster://h1')
         for url in urls:
@@ -857,12 +863,13 @@ class SentinelSchemeAliasRedBeatCase(AppCase):
     def test_sentinel_hosts_from_url_for_every_scheme(self):
         for scheme in ('sentinel', 'redis+sentinel', 'redis-sentinel'):
             with self.subTest(scheme=scheme):
-                self.app.conf.update({'redbeat_redis_url': f'{scheme}://:s3cret@h1/2;h2'})
+                self.app.conf.update({'redbeat_redis_url': f'{scheme}://user:s3cret@h1/2;h2'})
                 self.app.redbeat_conf = RedBeatConfig(self.app)
                 self.app.redbeat_redis = None
                 redis_client = get_redis(app=self.app)
                 self.assertEqual(self.sentinel_hosts(), [('h1', 26379), ('h2', 26379)])
                 connection_kwargs = redis_client.connection_pool.connection_kwargs
+                self.assertEqual(connection_kwargs['username'], 'user')
                 self.assertEqual(connection_kwargs['password'], 's3cret')
                 self.assertEqual(connection_kwargs['db'], 2)
 

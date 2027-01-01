@@ -96,6 +96,10 @@ class NoOffset(tzinfo):
 
 
 class RedBeatJSONEncoderTestCase(JSONTestCase):
+    def test_unsupported_object(self):
+        with self.assertRaises(TypeError):
+            self.dumps(object())
+
     def test_datetime_timezone_without_an_offset(self):
         with self.assertRaisesRegex(ValueError, 'no UTC offset'):
             self.dumps(datetime(2015, 12, 30, tzinfo=NoOffset()))
@@ -218,6 +222,10 @@ class RedBeatJSONEncoderTestCase(JSONTestCase):
 
 
 class RedBeatJSONDecoderTestCase(JSONTestCase):
+    def test_unknown_type_is_left_as_a_dict(self):
+        d = {'__type__': 'unknown', 'key': 1}
+        self.assertEqual(self.loads(json.dumps(d)), d)
+
     def test_datetime_no_timezone(self):
         d = self.datetime_as_dict(__type__='datetime')
         result = self.loads(json.dumps(d))
@@ -254,6 +262,12 @@ class RedBeatJSONDecoderTestCase(JSONTestCase):
         result = self.loads(json.dumps(d))
         self.assertEqual(result, schedule(run_every=60))
 
+    def test_relative_schedule(self):
+        for relative in (True, False):
+            with self.subTest(relative=relative):
+                result = self.loads(json.dumps(self.schedule(relative=relative)))
+                self.assertIs(result.relative, relative)
+
     def test_crontab(self):
         d = self.crontab()
 
@@ -264,12 +278,10 @@ class RedBeatJSONDecoderTestCase(JSONTestCase):
         d = self.rrule()
 
         result = self.loads(json.dumps(d))
-        self.assertEqual(
-            result,
-            rrule(
-                'MINUTELY', dtstart=datetime(2015, 12, 30, 12, 59, 22, tzinfo=timezone.utc), count=1
-            ),
-        )
+
+        dtstart = datetime(2015, 12, 30, 12, 59, 22, tzinfo=timezone.utc)
+        self.assertEqual(result.until, dtstart + timedelta(days=1))
+        self.assertEqual(list(result.rrule), [dtstart])
 
     def test_weekday(self):
         d = self.weekday()
