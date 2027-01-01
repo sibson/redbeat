@@ -1,0 +1,5 @@
+bugfix, an interval with `relative=True` that runs late once returns to its
+boundary on the next run instead of staying late. Celery rounds these due
+times down to a whole minute, hour or day, so 90 seconds now always runs every
+60; before, an interval shorter than `beat_max_loop_interval` did so only when
+another entry woke beat, fixes #421
