@@ -27,6 +27,7 @@ from redis.lock import Lock
 from redis.sentinel import MasterNotFoundError, Sentinel
 from tenacity import (
     RetryCallState,
+    Retrying,
     retry,
     retry_if_exception_type,
     stop_after_delay,
@@ -103,13 +104,11 @@ class RetryingConnection:
         def retrying_execute(*args: Any, **kwargs: Any) -> Any:
             commands = pipe.command_stack
 
-            @retry(**self.retry_kwargs)
-            def attempt() -> Any:
-                # execute() empties the pipeline even when it fails
-                pipe.command_stack = commands
-                return execute(*args, **kwargs)
-
-            return attempt()
+            for attempt in Retrying(**self.retry_kwargs):
+                with attempt:
+                    # execute() empties the pipeline even when it fails
+                    pipe.command_stack = commands
+                    return execute(*args, **kwargs)
 
         pipe.execute = retrying_execute
         return pipe
@@ -764,9 +763,8 @@ class RedBeatScheduler(Scheduler):
         if self.lock:
             logger.info('beat: Releasing lock')
             lock, self.lock = self.lock, None
-            # A signal handler calls close(), which must return while Redis is
-            # unreachable, and must not raise an error that an interrupted
-            # command would retry.
+            # Runs in a signal handler: must not block while Redis is down, nor
+            # raise an error that the interrupted command would retry.
             lock.redis = getattr(lock.redis, 'wrapped_connection', lock.redis)
             try:
                 if lock.owned():
