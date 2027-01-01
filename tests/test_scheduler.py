@@ -296,6 +296,18 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         self.assertLessEqual(pipeline.call_count, 3)
         self.assertEqual(client.keys('*'), [])
 
+    def test_a_failed_removal_is_tried_again_at_the_next_start(self):
+        conf = ensure_conf(self.app)
+        conf.schedule = {'a': {'task': 'test', 'schedule': 60}}
+        self.s.setup_schedule()
+        conf.schedule = {}
+        client = get_redis(self.app)
+
+        with patch.object(client, 'pipeline', side_effect=ConnectionError):
+            self.assertRaises(ConnectionError, self.s.setup_schedule)
+
+        self.assertEqual(client.smembers(conf.statics_key), {'a'})
+
     def test_lock_timeout(self):
         self.assertEqual(self.s.lock_timeout, self.s.max_interval * 5)
 
@@ -321,15 +333,16 @@ class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
         self.assertEqual(self.load('a').schedule, schedule(30))
         self.assertEqual(self.load('b').schedule, schedule(60))
 
-    def test_an_existing_entry_keeps_its_last_run_at(self):
+    def test_an_existing_entry_keeps_its_run_history(self):
         last_run_at = self.app.now() - timedelta(minutes=5)
-        self.create_entry('a', task='tasks.old').save().reschedule(last_run_at)
+        self.create_entry('a', task='tasks.old', total_run_count=3).save().reschedule(last_run_at)
 
         self.update(a=3600)
 
         entry = self.load('a')
         self.assertEqual(entry.task, 'tasks.new')
         self.assertEqual(entry.last_run_at, last_run_at)
+        self.assertEqual(entry.total_run_count, 3)
         conf = ensure_conf(self.app)
         self.assertEqual(get_redis(self.app).zscore(conf.schedule_key, entry.key), entry.score)
 

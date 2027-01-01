@@ -654,9 +654,11 @@ class RedBeatScheduler(Scheduler):
                         entry.last_run_at = self.Entry.decode_meta(meta)['last_run_at']
                     except KeyError as exc:
                         logger.warning(
-                            'beat: Cannot read when %s last ran (missing %s), treating it as new',
+                            'beat: Cannot read when %s last ran (missing %s), so it will not '
+                            'run; delete its hash %s and restart beat to reset it',
                             name,
                             exc,
+                            entry.key,
                         )
                 entry._queue_save(pipe)
                 logger.debug("beat: Storing entry: %s", entry)
