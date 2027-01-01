@@ -21,6 +21,7 @@ from redbeat.schedulers import (
     RedBeatConfig,
     RedBeatSchedulerEntry,
     RetryingConnection,
+    RetrySafeLock,
     acquire_distributed_beat_lock,
     clear_schedule,
     ensure_conf,
@@ -416,7 +417,7 @@ class test_RetryPeriod(RedBeatSchedulerTestBase):
         self.assertTrue(self.s.lock.owned())
 
     def test_lock_is_held_when_the_reply_to_acquire_is_lost(self):
-        lock = self.app.redbeat_redis.lock('lock', timeout=60)
+        lock = RetrySafeLock(self.app.redbeat_redis, 'lock', timeout=60)
         self.lose_next_reply('SET')
 
         self.assertTrue(lock.acquire(blocking=False))
@@ -425,7 +426,7 @@ class test_RetryPeriod(RedBeatSchedulerTestBase):
     def test_lock_held_by_another_beat_is_not_acquired(self):
         self.client.set(self.s.lock_key, 'another-beat')
 
-        lock = self.app.redbeat_redis.lock(self.s.lock_key, timeout=60)
+        lock = RetrySafeLock(self.app.redbeat_redis, self.s.lock_key, timeout=60)
 
         self.assertFalse(lock.acquire(blocking=False))
 

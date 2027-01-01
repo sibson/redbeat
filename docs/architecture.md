@@ -204,16 +204,18 @@ Backend choice is in `get_redis()`; user setup is in
   rather than fail.
 - Every client `get_redis()` builds must set `decode_responses=True`:
   members and statics are compared as `str` with `beat_schedule` names.
-- `retry_period` is applied by `RetryingConnection`, around each direct call,
-  each pipeline's `execute()` and the lock's acquire and extend. Retrying above
+- `retry_period` is applied by `RetryingConnection`, around each direct call
+  and each pipeline's `execute()`. The beat lock is a redis-py `Lock` built on
+  that connection, so each of its calls is a retried direct call. Retrying above
   the client takes a fresh connection for each attempt, so a Sentinel client
   asks for the master again. redis-py's own `Retry` does not replace it: before
   6.0 it keeps trying the old master until its retries run out. Clients from
   `Redis.from_url()` and Sentinel do not retry by themselves.
 - `RedisCluster` pipelines are left to redis-py's own retries, whose number
   depends on its version.
-- Releasing the lock is never retried. Celery's SIGTERM handler calls `close()`,
-  which must return while Redis is unreachable.
+- Releasing the lock is never retried: `close()` first points the lock at the
+  unwrapped client. Celery's SIGTERM handler calls `close()`, which must return
+  while Redis is unreachable.
 - Pipelines are `MULTI`/`EXEC` on standalone and sentinel clients (redis-py's
   default). On `RedisCluster` they are not transactional, so the hash and
   sorted-set writes of one pipeline can land separately.

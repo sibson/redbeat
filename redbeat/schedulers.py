@@ -7,7 +7,6 @@
 import json
 import ssl
 import warnings
-from collections.abc import Callable
 from datetime import MINYEAR, datetime, timezone
 from typing import Any, Literal
 
@@ -87,10 +86,11 @@ class RetryingConnection:
         if not callable(method):
             return method
 
-        return self._retrying(method)
+        @retry(**self.retry_kwargs)
+        def retrier(*args: Any, **kwargs: Any) -> Any:
+            return method(*args, **kwargs)
 
-    def _retrying(self, method: Callable[..., Any]) -> Callable[..., Any]:
-        return retry(**self.retry_kwargs)(method)
+        return retrier
 
     def pipeline(self, *args: Any, **kwargs: Any) -> Any:
         pipe: Any = self.wrapped_connection.pipeline(*args, **kwargs)
@@ -103,23 +103,16 @@ class RetryingConnection:
         def retrying_execute(*args: Any, **kwargs: Any) -> Any:
             commands = pipe.command_stack
 
+            @retry(**self.retry_kwargs)
             def attempt() -> Any:
                 # execute() empties the pipeline even when it fails
                 pipe.command_stack = commands
                 return execute(*args, **kwargs)
 
-            return self._retrying(attempt)()
+            return attempt()
 
         pipe.execute = retrying_execute
         return pipe
-
-    def lock(self, name: str, **kwargs: Any) -> Any:
-        lock: Any = self.wrapped_connection.lock(name, **{'lock_class': RetrySafeLock, **kwargs})
-        # owned() and release() are not retried, so that beat can shut down
-        # while Redis is unreachable.
-        lock.do_acquire = self._retrying(lock.do_acquire)
-        lock.extend = self._retrying(lock.extend)
-        return lock
 
     @staticmethod
     def _log_retry_attempt(retry_state: RetryCallState) -> None:
@@ -771,12 +764,14 @@ class RedBeatScheduler(Scheduler):
         if self.lock:
             logger.info('beat: Releasing lock')
             lock, self.lock = self.lock, None
+            # A signal handler calls close(), which must return while Redis is
+            # unreachable, and must not raise an error that an interrupted
+            # command would retry.
+            lock.redis = getattr(lock.redis, 'wrapped_connection', lock.redis)
             try:
                 if lock.owned():
                     lock.release()
             except (redis.exceptions.ConnectionError, redis.exceptions.TimeoutError) as exc:
-                # A signal handler calls close(), maybe during a retried command,
-                # which would catch this error and keep beat running.
                 logger.warning(
                     'beat: Could not release lock %s, it expires within %s seconds: %s',
                     self.lock_key,
@@ -831,8 +826,8 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
 
     logger.debug('beat: Acquiring lock...')
     try:
-        redis_client = get_redis(scheduler.app)
-        lock = redis_client.lock(
+        lock = RetrySafeLock(
+            get_redis(scheduler.app),
             scheduler.lock_key,
             timeout=scheduler.lock_timeout,
             sleep=scheduler.max_interval,
