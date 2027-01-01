@@ -335,6 +335,12 @@ class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
         self.assertEqual(self.load('good').task, 'tasks.new')
         self.assertRaises(KeyError, self.load, 'bad')
 
+    def test_an_existing_entry_that_cannot_be_built_stops_beat(self):
+        self.create_entry('a').save()
+
+        with self.assertRaises(AttributeError):
+            self.update(a='not a schedule')
+
     def test_round_trips_do_not_grow_with_the_number_of_entries(self):
         client = get_redis(self.app)
         with patch.object(client, 'pipeline', wraps=client.pipeline) as pipeline:
