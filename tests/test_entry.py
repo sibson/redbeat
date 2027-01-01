@@ -6,7 +6,6 @@ from zoneinfo import ZoneInfo
 from celery import current_app
 from celery.contrib.testing.app import TestApp
 from celery.schedules import crontab, schedule
-from celery.utils.time import maybe_make_aware
 
 from redbeat import RedBeatSchedulerEntry
 from redbeat.decoder import RedBeatJSONDecoder, from_timestamp, to_timestamp
@@ -16,8 +15,12 @@ CELERY_CONFIG_DEFAULT_KWARGS = {}
 
 
 class test_RedBeatEntry(RedBeatCase):
+    def whole_second(self):
+        # score rounds down, so a last_run_at just before a second can score two ways
+        return self.app.now().replace(microsecond=0)
+
     def test_basic_save(self):
-        e = self.create_entry()
+        e = self.create_entry(last_run_at=self.whole_second())
         e.save()
 
         expected = {
@@ -70,14 +73,16 @@ class test_RedBeatEntry(RedBeatCase):
         self.make_app_current()
         redis = self.app.redbeat_redis
 
-        saved = RedBeatSchedulerEntry('no-app', 'tasks.test', schedule(run_every=60)).save()
+        saved = RedBeatSchedulerEntry(
+            'no-app', 'tasks.test', schedule(run_every=60), last_run_at=self.whole_second()
+        ).save()
         schedule_key = self.app.redbeat_conf.schedule_key
         self.assertEqual(redis.zscore(schedule_key, saved.key), saved.score)
 
         loaded = RedBeatSchedulerEntry.from_name('no-app')
         self.assertEqual(loaded.rank, 0)
         self.assertEqual(loaded.next().total_run_count, 1)
-        loaded.reschedule()
+        loaded.reschedule(self.whole_second())
         self.assertEqual(redis.zscore(schedule_key, loaded.key), loaded.score)
 
         loaded.delete()
@@ -130,13 +135,10 @@ class test_RedBeatEntry(RedBeatCase):
 
     def test_next(self):
         initial = self.create_entry().save()
-        now = self.app.now()
-        # 3.x is naive but 4.x is aware
-        now = maybe_make_aware(now)
+        now = self.whole_second()
 
         n = initial.next(last_run_at=now)
 
-        self.assertIsNotNone(now.tzinfo)
         self.assertEqual(n.last_run_at, now)
         self.assertEqual(initial.total_run_count + 1, n.total_run_count)
 
@@ -199,14 +201,11 @@ class test_RedBeatEntry(RedBeatCase):
 
     def test_score(self):
         run_every = 61 * 60
-        entry = self.create_entry(run_every=run_every)
-        entry = entry._next_instance()
+        last_run_at = self.whole_second()
+        entry = self.create_entry(run_every=run_every).next(last_run_at=last_run_at)
 
         score = entry.score
-        expected = entry.last_run_at + timedelta(seconds=run_every)
-        expected = expected.replace(microsecond=0)  # discard microseconds, lost in timestamp
-        # 3.x returns naive, but 4.x returns aware
-        expected = maybe_make_aware(expected)
+        expected = last_run_at + timedelta(seconds=run_every)
 
         self.assertEqual(score, to_timestamp(expected))
         self.assertEqual(expected, from_timestamp(score))
@@ -232,6 +231,22 @@ class test_RedBeatEntry(RedBeatCase):
         mock_generate_key.assert_called_once_with(app=self.app, name="test")
 
         self.assertEqual(key, mock_generate_key.return_value)
+
+
+class test_RedBeatEntryTimezone(RedBeatCase):
+    def test_saved_daily_entry_is_due_at_the_local_hour(self):
+        for zone, utc_hour in (('Asia/Tokyo', 1), ('America/Chicago', 16)):
+            with self.subTest(zone):
+                last_run_at = datetime(2025, 1, 15, 10, 0, 1, tzinfo=ZoneInfo(zone))
+                self.app = TestApp(config={'timezone': zone})
+                self.setup()
+                self.create_entry(s=crontab(hour=10, minute=0), last_run_at=last_run_at).save()
+
+                loaded = RedBeatSchedulerEntry.from_name('test', app=self.app)
+                loaded.schedule.nowfun = lambda: last_run_at
+
+                due_at = datetime(2025, 1, 16, utc_hour, tzinfo=timezone.utc)
+                self.assertEqual(loaded.due_at, due_at)
 
 
 class test_RedBeatEntryDST(RedBeatCase):
