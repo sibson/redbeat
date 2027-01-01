@@ -132,8 +132,7 @@ class test_rrule_entry_first_occurrence(RedBeatCase):
         schedule = rrule('MINUTELY', interval=3, count=4, nowfun=lambda: CREATED_AT)
         self.create_entry(s=schedule).save()
 
-        key = RedBeatSchedulerEntry.generate_key(self.app, 'test')
-        loaded = RedBeatSchedulerEntry.from_key(key, app=self.app)
+        loaded = RedBeatSchedulerEntry.from_name('test', app=self.app)
 
         self.assertIsNone(loaded.last_run_at)
         self.assertTrue(loaded.is_due()[0])
