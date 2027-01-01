@@ -58,7 +58,7 @@ checkout of RedBeat:
 
 ```console
 git worktree add ../redbeat-before main
-make bench CHECKOUT=../redbeat-before
+PYTHONPATH=../redbeat-before make bench
 ```
 
 The first line of the output names the checkout that was measured. Run both on

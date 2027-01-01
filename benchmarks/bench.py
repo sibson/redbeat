@@ -1,21 +1,17 @@
 """Time beat against a slow Redis and a slow broker. See "Benchmarks" in DEVELOP.md."""
 
 import argparse
-import logging
-import socket
 import statistics
-import subprocess
-import sys
 import threading
 import time
-import warnings
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import kombu.transport.redis
 from celery import Celery
 from celery.schedules import schedule
-from redis import Redis
+from redis import Connection, Redis
 
 import redbeat
 from redbeat import RedBeatScheduler, RedBeatSchedulerEntry
@@ -24,35 +20,36 @@ from redbeat.schedules import rrule
 
 REDIS_PORT = 6401
 BROKER_PORT = 6402
-PROXY_OFFSET = 100
-
-redis_client = Redis(port=REDIS_PORT, decode_responses=True)
-broker_client = Redis(port=BROKER_PORT)
 
 
-def make_app(offset=PROXY_OFFSET, **conf):
-    app = Celery(
-        'bench', broker=f'redis://127.0.0.1:{BROKER_PORT + offset}/0', set_as_current=False
-    )
+class SlowConnection(Connection):
+    """Sleep once per send; redis-py sends a command or a whole pipeline in one call."""
+
+    rtt = 0.005
+
+    def send_packed_command(self, *args, **kwargs):
+        time.sleep(self.rtt)
+        super().send_packed_command(*args, **kwargs)
+
+
+kombu.transport.redis.Channel.connection_class = SlowConnection
+
+
+def make_app(connection_class=SlowConnection, **conf):
+    broker = f'redis://127.0.0.1:{BROKER_PORT}/0'
+    app = Celery('bench', broker=broker, set_as_current=False)
     app.conf.update(
-        redbeat_redis_url=f'redis://127.0.0.1:{REDIS_PORT + offset}/0',
-        task_ignore_result=True,
+        redbeat_redis_url=f'redis://127.0.0.1:{REDIS_PORT}/0',
+        redbeat_redis_options={'connection_class': connection_class},
         **conf,
     )
     return app
 
 
-direct_app = make_app(offset=0)
-
-
-class BenchScheduler(RedBeatScheduler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, lazy=True, **kwargs)
-        self.lateness = []
-
-    def reserve(self, entry):
-        self.lateness.append(seconds_late(entry))
-        return super().reserve(entry)
+direct_app = make_app(Connection)
+# unlike from_url, these retry for a few seconds, which covers servers still starting
+redis_client = Redis(port=REDIS_PORT, decode_responses=True)
+broker_client = Redis(port=BROKER_PORT)
 
 
 def seconds_late(entry):
@@ -68,20 +65,21 @@ def reset():
 def save_entries(count, every=60, due_in=lambda i: -60, make_schedule=schedule):
     now = direct_app.now()
     for i in range(count):
-        entry = RedBeatSchedulerEntry(
-            f'bench-{i}', 'tasks.bench', make_schedule(every), app=direct_app
-        )
-        entry.save()
-        entry.reschedule(now + timedelta(seconds=due_in(i) - every))
+        RedBeatSchedulerEntry(
+            f'bench-{i}',
+            'tasks.bench',
+            make_schedule(every),
+            last_run_at=now + timedelta(seconds=due_in(i) - every),
+            app=direct_app,
+        ).save()
 
 
-def warm_scheduler(**kwargs):
+def warm_scheduler(scheduler_cls=RedBeatScheduler, **kwargs):
     """Return a scheduler whose Redis and broker connections are already open."""
     reset()
     save_entries(1)
-    scheduler = BenchScheduler(make_app(redbeat_lock_key=False), **kwargs)
+    scheduler = scheduler_cls(make_app(redbeat_lock_key=False), lazy=True, **kwargs)
     scheduler.tick()
-    scheduler.lateness.clear()
     reset()
     return scheduler
 
@@ -103,8 +101,16 @@ def bench_due(options):
 
 def bench_steady(options):
     """Entries falling due evenly over time, run the way celery's Service.start does."""
+    late = []
+
+    class RecordingScheduler(RedBeatScheduler):
+        def reserve(self, entry):
+            late.append(seconds_late(entry))
+            return super().reserve(entry)
+
     every, seconds = options.every, options.seconds
-    scheduler = warm_scheduler()
+    scheduler = warm_scheduler(RecordingScheduler)
+    late.clear()
     # the first due time leaves room for saving the entries
     lead = 1 + options.entries / 500
     phases = [lead + every * i / options.entries for i in range(options.entries)]
@@ -114,10 +120,10 @@ def bench_steady(options):
     while (left := deadline - time.monotonic()) > 0:
         time.sleep(min(max(scheduler.tick(), 0), left))
 
-    ran = len(scheduler.lateness)
+    ran = len(late)
     keys = redis_client.zrange(ensure_conf(direct_app).schedule_key, 0, -1)
     waiting = [seconds_late(RedBeatSchedulerEntry.from_key(key, app=direct_app)) for key in keys]
-    late = scheduler.lateness + [value for value in waiting if value > 0]
+    late += [value for value in waiting if value > 0]
     elapsed = (direct_app.now() - started).total_seconds()
     expected = sum(len(range(int(phase), int(elapsed), every)) for phase in phases)
     return (
@@ -130,9 +136,9 @@ def bench_startup(options):
     """Installing, reinstalling and removing a static beat_schedule."""
     reset()
     static = {f'static-{i}': {'task': 'tasks.bench', 'schedule': 60} for i in range(options.static)}
-    scheduler = BenchScheduler(make_app(beat_schedule=static))
+    scheduler = RedBeatScheduler(make_app(beat_schedule=static), lazy=True)
     install, restart = timed(scheduler.setup_schedule), timed(scheduler.setup_schedule)
-    remove = timed(BenchScheduler(make_app()).setup_schedule)
+    remove = timed(RedBeatScheduler(make_app(), lazy=True).setup_schedule)
     return (
         f'{options.static} static entries: install {install:.2f} s, restart {restart:.2f} s, '
         f'remove {remove:.2f} s'
@@ -142,7 +148,6 @@ def bench_startup(options):
 def bench_rrule(options):
     """One tick of minutely rrules whose dtstart is 30 days ago."""
     scheduler = warm_scheduler()
-    scheduler.reserve = super(BenchScheduler, scheduler).reserve
     dtstart = direct_app.now() - timedelta(days=30)
     save_entries(10, make_schedule=lambda _: rrule('MINUTELY', dtstart=dtstart))
     return f'10 minutely rrules, 30 days old: {timed(scheduler.tick):.2f} s'
@@ -180,45 +185,23 @@ BENCHMARKS = {
 }
 
 
-def wait_for(port):
-    for _ in range(50):
-        try:
-            return socket.create_connection(('127.0.0.1', port)).close()
-        except ConnectionRefusedError:
-            time.sleep(0.1)
-    raise ConnectionRefusedError(f'nothing is listening on port {port}')
-
-
 def parse_options():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('names', nargs='*', metavar='name', help=', '.join(BENCHMARKS))
+    parser.add_argument('names', nargs='*', choices=BENCHMARKS, metavar='name', help='%(choices)s')
     parser.add_argument('--rtt-ms', type=float, default=5, help='delay added per round trip')
     parser.add_argument('--entries', type=int, default=1000)
     parser.add_argument('--static', type=int, default=500, help='entries for startup')
     parser.add_argument('--every', type=int, default=20, help='interval of the steady entries')
     parser.add_argument('--seconds', type=int, default=30, help='length of the steady run')
-    options = parser.parse_args()
-    if unknown := set(options.names) - set(BENCHMARKS):
-        parser.error(f'unknown benchmark: {", ".join(sorted(unknown))}')
-    return options
+    return parser.parse_args()
 
 
 def main():
     options = parse_options()
-    logging.disable(logging.CRITICAL)
-    warnings.simplefilter('ignore')
-    ports = [REDIS_PORT + PROXY_OFFSET, BROKER_PORT + PROXY_OFFSET]
-    proxy = Path(__file__).with_name('delay_proxy.py')
-    command = [sys.executable, str(proxy), '--rtt-ms', str(options.rtt_ms), *map(str, ports)]
-    with subprocess.Popen(command) as process:
-        try:
-            for port in (REDIS_PORT, BROKER_PORT, *ports):
-                wait_for(port)
-            print(f'{Path(redbeat.__file__).parent}, {options.rtt_ms:g} ms per round trip')
-            for name in options.names or BENCHMARKS:
-                print(f'{name}: {BENCHMARKS[name](options)}', flush=True)
-        finally:
-            process.terminate()
+    SlowConnection.rtt = options.rtt_ms / 1000
+    print(f'{Path(redbeat.__file__).parent}, {options.rtt_ms:g} ms per round trip')
+    for name in options.names or BENCHMARKS:
+        print(f'{name}: {BENCHMARKS[name](options)}', flush=True)
 
 
 if __name__ == '__main__':
