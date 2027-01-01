@@ -234,6 +234,11 @@ class test_invalid_hash(RedBeatSchedulerTestBase):
             with self.subTest(meta):
                 self.assert_skipped_and_kept(self.store(meta=meta))
 
+    def test_unknown_time_zone_is_skipped_and_kept(self):
+        when = {'__type__': 'datetime', 'year': 2026, 'month': 1, 'day': 1, 'timezone': 'No/Zone'}
+
+        self.assert_skipped_and_kept(self.store(meta=json.dumps({'last_run_at': when})))
+
     def test_redis_error_while_loading_is_raised(self):
         key = self.store()
 
