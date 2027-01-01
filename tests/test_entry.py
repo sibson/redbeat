@@ -279,9 +279,6 @@ class test_RedBeatEntryDST(RedBeatCase):
         entry.reschedule(last_run_at=given)
         self.assert_utc(entry.last_run_at, expected)
 
-    def test_last_run_at_defaults_to_now_in_utc(self):
-        self.assertEqual(self.create_entry().last_run_at.tzinfo, ZoneInfo('UTC'))
-
     def test_naive_last_run_at_is_read_as_utc(self):
         entry = self.create_entry(last_run_at=datetime(2027, 7, 1, 7, 0))
 

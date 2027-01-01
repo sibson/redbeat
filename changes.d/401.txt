@@ -1,2 +1,1 @@
-build, require Celery 5.7.0 or later, whose intervals are right in the hour that
-repeats when the clocks go back, fixes #401
+build, require Celery 5.7.0 or later, fixes #401

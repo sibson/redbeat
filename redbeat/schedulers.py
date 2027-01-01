@@ -428,12 +428,6 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             value = maybe_make_aware(value).astimezone(ZoneInfo('UTC'))
         self.__dict__['last_run_at'] = value
 
-    def _last_run_at_for_schedule(self):
-        if self.last_run_at is None:
-            return datetime(MINYEAR, 1, 2, tzinfo=self.schedule.tz)
-
-        return self.last_run_at.astimezone(self.schedule.tz)
-
     @staticmethod
     def load_definition(key, app=None, definition=None):
         if definition is None:
@@ -496,7 +490,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         if self.last_run_at is None:
             return self._default_now()
 
-        delta = self.schedule.remaining_estimate(self._last_run_at_for_schedule())
+        delta = self.schedule.remaining_estimate(self.last_run_at.astimezone(self.schedule.tz))
         # if no delta, means no more events after the last_run_at.
         if delta is None:
             return None
@@ -584,7 +578,8 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         if not self.enabled:
             return False, 5.0  # 5 second delay for re-enable.
 
-        return self.schedule.is_due(self._last_run_at_for_schedule())
+        last_run_at = self.last_run_at or datetime(MINYEAR, 1, 2, tzinfo=timezone.utc)
+        return self.schedule.is_due(last_run_at.astimezone(self.schedule.tz))
 
 
 class RedBeatScheduler(Scheduler):

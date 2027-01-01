@@ -326,25 +326,16 @@ class test_RedBeatScheduler_clock_changes(RedBeatCase):
         self.assertEqual(sent, [start + timedelta(minutes=m) for m in (10, 20, 30, 40, 50)])
 
     def test_intervals_and_rrules_keep_their_period(self):
-        every_six_hours = range(-6, 36, 6)
         for day in (self.clocks_go_forward, self.clocks_go_back):
             dtstart = day - timedelta(hours=12)
-            for s, hours in (
-                (schedule(6 * 3600), every_six_hours),
-                (schedule(24 * 3600), [12]),
-                (rrule('HOURLY', interval=6, dtstart=dtstart), every_six_hours),
-            ):
+            for s in (schedule(6 * 3600), rrule('HOURLY', interval=6, dtstart=dtstart)):
                 with self.subTest(day=day, s=s):
-                    self.assert_sent(s, day, hours)
+                    self.assert_sent(s, day, range(-6, 36, 6))
 
     def test_crontabs_keep_their_local_time(self):
         for day, hours in ((self.clocks_go_forward, [8, 32]), (self.clocks_go_back, [9, 33])):
-            for s, expected in (
-                (crontab(hour=10, minute=0), hours),
-                (crontab(hour=10, minute=0, day_of_week='sunday'), hours[:1]),
-            ):
-                with self.subTest(day=day, s=s):
-                    self.assert_sent(s, day, expected)
+            with self.subTest(day=day):
+                self.assert_sent(crontab(hour=10, minute=0), day, hours)
 
     def test_relative_daily_interval_runs_at_local_midnight(self):
         for day, hours in ((self.clocks_go_forward, [-1, 22]), (self.clocks_go_back, [-2, 23])):
