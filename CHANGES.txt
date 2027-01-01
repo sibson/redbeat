@@ -1,29 +1,91 @@
-2.4.3 (unreleased)
+2.5.0 (2026-12-30)
 ---------------------
-  - bugfix, the beat_init receiver logs a warning naming -S redbeat.RedBeatScheduler
-    and returns when beat runs another scheduler, instead of raising
-    AttributeError on lock_key, fixes #342
-  - feature, check at startup for a Redis maxmemory-policy that can evict
-    RedBeat's keys, and report it in the log and the beat banner; controlled
-    by redbeat_key_expiry_check, #291
-  - bugfix, raise the log level from warning to error when a scheduled
-    entry's hash is missing (e.g. evicted by Redis) and the entry is
-    dropped from the schedule, so operators notice instead of the loss
-    passing silently, fixes #291
-  - doc, document that RedBeat supports both Redis and Valkey servers, with
-    intent to maintain both absent major upstream behaviour changes, and
-    that redis-py is the only supported client library, #301
-  - doc, document how to list every stored entry, and note that
-    `RedBeatScheduler.schedule` is a due-window query rather than the whole
-    schedule, fixes #155
-  - bugfix, expose `redbeat.__version__` (via package metadata) and use it
-    in docs/conf.py, so built docs show a real version instead of a blank
-    one; declare `python.install` in .readthedocs.yaml so Read the Docs
-    installs the package before Sphinx imports it
-  - build, migrate packaging from setuptools/pbr to hatchling with a
-    committed version in pyproject.toml, and dev tooling from pip to uv
-    (matching sibson/vncdotool); the version is now bumped by `make release`
-    / `make bump-version` instead of derived from git tags
+  - doc, document how to list every stored entry, fixes #155
+  - doc, explain how to route tasks that are not registered in the beat
+    process, fixes #159
+  - feature, `redbeat_redis_url` accepts celery's sentinel URLs, such as
+    `sentinel://h1:26379;sentinel://h2:26379`, with `master_name` in
+    `redbeat_redis_options`, fixes #199
+  - bugfix, an entry with an old `last_run_at` is no longer re-read from Redis
+    on every tick until it runs, fixes #210
+  - bugfix, beat that loses its lock logs an error and exits with status 1
+    instead of dying with a `LockNotOwnedError` traceback, fixes #230
+  - feature, `RedBeatSchedulerEntry.from_name(name, app=None)` loads a saved
+    entry by its task name, fixes #232
+  - bugfix, beat that could not acquire its lock at startup now logs an error naming
+    the lock key and exits with status 1, instead of crashing with an
+    `AttributeError`, fixes #285
+  - bugfix, beat logs an error instead of a warning when it drops an entry whose
+    hash is missing from Redis, fixes #291
+  - feature, beat reports at startup when Redis's `maxmemory-policy` can evict
+    RedBeat's keys; set `redbeat_key_expiry_check` to change or silence the
+    check, #291
+  - doc, the Redis Cluster section says managed services in cluster mode, such as
+    MemoryDB, need `redis-cluster://` or `'cluster': True`, since a plain
+    `redis://` URL fails with `CROSSSLOT` or `MovedError`, fixes #296
+  - doc, state that RedBeat supports both Redis and Valkey servers, #301
+  - bugfix, importing redbeat while beat runs another scheduler logs a warning
+    instead of raising `AttributeError`, fixes #342
+  - bugfix, `RedBeatSchedulerEntry.generate_key()` no longer raises
+    `AttributeError` when called before anything else has used RedBeat, fixes #345
+  - bugfix, with settings loaded under a namespace, as Django projects do with
+    `config_from_object(..., namespace='CELERY')`, `redbeat_redis_options` reach
+    the redis client and `redbeat_redis_url` no longer triggers a false deprecation
+    warning, fixes #347
+  - bugfix, a daily entry no longer runs one hour late on the day the clocks go
+    back, fixes #349
+  - bugfix, with `redbeat_redis_options = {'cluster': True}`, a static entry
+    removed from `beat_schedule` no longer keeps running, fixes #373
+  - bugfix, with Sentinel the master client is created once and reused.
+    `get_redis()` built a new client and connection pool on every call, so beat
+    opened a new connection to the master for nearly every command it sent,
+    fixes #374
+  - bugfix, beat refuses to start with `ImproperlyConfigured` when the lock is
+    enabled and `redbeat_lock_timeout` is not greater than
+    `beat_max_loop_interval`, which defaults to 300 seconds; raise the timeout or
+    lower the interval, fixes #92
+  - feature, `redbeat.clear_schedule(app)` removes every entry saved at runtime
+    and leaves static `beat_schedule` entries alone, fixes #98
+  - deprecation, the fallback to `broker_url` and `broker_transport_options` will
+    be removed in the first release after 2027-01-27, not in 2.5.0 as 2.4.2
+    announced; set `redbeat_redis_url` and `redbeat_redis_options` explicitly,
+    #322
+  - deprecation, the fallback to `broker_use_ssl` will be removed in the first
+    release after 2027-01-27; set `redbeat_redis_use_ssl` explicitly to keep TLS
+    settings, #322
+  - bugfix, beat no longer fails at startup on `redis-cluster://` URLs with
+    `AttributeError: 'dict' object has no attribute 'name'`
+  - bugfix, a `redis-cluster://` URL without `startup_nodes` connects to the host
+    and port in the URL instead of always `localhost:30001`
+  - bugfix, `RedBeatSchedulerEntry.schedule` can be assigned a number of seconds
+    or a `timedelta`
+  - deprecation, `redbeat_lock_key = None` still disables the lock, but a later
+    release will use the default lock instead; set `redbeat_lock_key = False`
+  - feature, add `redbeat.__version__`
+  - build, require Python 3.11 or later; drop support for Python 3.9 and 3.10
+  - build, support Python 3.14 and 3.15
+  - build, require redis-py 4.5 or later, up from 3.2
+  - feature, `redis-sentinel://` URLs can name the Sentinel hosts when the
+    `sentinels` option is not set, instead of failing at startup with `ValueError`
+  - bugfix, `RedBeatSchedulerEntry.reschedule()` keeps the stored
+    `total_run_count` instead of resetting it to zero
+  - breaking, Sentinel and `redis-cluster://` URLs require `redbeat_redis_use_ssl`;
+    without it RedBeat raises `ImproperlyConfigured`. Set `True` to connect with TLS,
+    or `False` if your Redis has none. `True`, or an inherited `broker_use_ssl`, is no
+    longer ignored on these URLs, and covers the Redis master and the Sentinel servers;
+    set `'ssl': False` in `sentinel_kwargs` if only the Sentinel servers have no TLS,
+    #322
+  - bugfix, `socket_timeout` applies to the Sentinel servers even when
+    `sentinel_kwargs` is set, unless `sentinel_kwargs` has its own
+  - bugfix, Sentinel connections use redis-py's default `socket_timeout`, 5 seconds
+    from redis-py 8.0, instead of none. On older versions RedBeat warns if it is not
+    set, since beat can hang when the master freezes
+  - bugfix, a RedBeat setting of `None` counts as not set, so `redbeat_redis_url =
+    None` falls back to `broker_url`; `redbeat_lock_key` is the exception
+  - build, build the package with hatchling instead of setuptools and pbr
+  - bugfix, preserve weekday ordinals when saving an rrule, so a task scheduled
+    for the last Friday of each month no longer runs every Friday after reload
+
 2.4.2 (2026-07-27)
 ---------------------
   - bugfix, restore the pre-2.4.0 handling of options inherited from

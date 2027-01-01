@@ -4,10 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "celery-redbeat"
-version = "2.4.3.dev0"
+version = "2.5.1.dev0"
 description = "A Celery Beat Scheduler using Redis for persistent storage"
-readme = "README.rst"
-requires-python = ">=3.9"
+readme = "README.md"
+requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Marc Sibson" }]
@@ -19,19 +19,25 @@ classifiers = [
     "Topic :: Software Development :: Object Brokering",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Programming Language :: Python :: Implementation :: CPython",
     "Operating System :: OS Independent",
 ]
 dependencies = [
-    "redis>=3.2",
+    "redis>=4.5",
     "celery>=5.0",
     "python-dateutil",
     "tenacity",
+]
+
+[project.optional-dependencies]
+docs = [
+    "mkdocs>=1.6,<2",
+    "mkdocs-material",
 ]
 
 [project.urls]
@@ -40,14 +46,25 @@ Homepage = "https://github.com/sibson/redbeat"
 [dependency-groups]
 dev = [
     "pytz",
-    "backports.zoneinfo>=0.2.1; python_version < '3.9'",
-    "black",
-    "flake8",
-    "flake8-black",
-    "flake8-isort",
+    "ruff",
     "fakeredis[lua]>=2.27.0",
-    "sphinx",
+    "mypy",
+    "celery-types",
+    "types-python-dateutil",
 ]
+
+[tool.mypy]
+packages = ["redbeat"]
+python_version = "3.11"
+warn_unused_ignores = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+module = [
+    "redbeat.checks",
+    "redbeat.decoder",
+]
+disallow_untyped_defs = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["redbeat"]
@@ -57,17 +74,19 @@ include = [
     "redbeat",
     "tests",
     "docs",
-    "*.rst",
+    "/*.md",
     "*.txt",
     "exampleconf.py",
     "LICENSE",
+    "mkdocs.yml",
     "pyproject.toml",
 ]
 
-[tool.black]
+[tool.ruff]
 line-length = 100
-target_version = ['py39']
-skip-string-normalization = true
 
-[tool.isort]
-profile = "hug"
+[tool.ruff.format]
+quote-style = "preserve"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]

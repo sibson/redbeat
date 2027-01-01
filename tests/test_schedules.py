@@ -1,3 +1,4 @@
+import copy
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from unittest import TestCase
@@ -168,3 +169,13 @@ class test_rrule_entry_first_occurrence(RedBeatCase):
         entry = self.create_entry()
 
         self.assertIsNotNone(entry.last_run_at)
+
+
+class test_rrule_copy(TestCase):
+    def test_copy_has_the_same_occurrences(self):
+        original = rrule('DAILY', dtstart=datetime(2025, 1, 1), count=3)
+
+        copied = copy.copy(original)
+
+        self.assertIsNot(copied, original)
+        self.assertEqual(list(copied.rrule), list(original.rrule))

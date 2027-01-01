@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "sibson-skills": {
+      "source": {
+        "source": "github",
+        "repo": "sibson/sibson-skills"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "sibson-skills@sibson-skills": true
+  }
+}

@@ -1,5 +1,6 @@
 import json
-from datetime import datetime, timedelta, timezone
+import zoneinfo
+from datetime import datetime, timedelta, timezone, tzinfo
 from unittest import TestCase
 
 from celery.schedules import crontab, schedule
@@ -7,11 +8,6 @@ from dateutil import rrule as dateutil_rrule
 
 from redbeat.decoder import RedBeatJSONDecoder, RedBeatJSONEncoder
 from redbeat.schedules import rrule
-
-try:
-    import zoneinfo
-except ImportError:
-    from backports import zoneinfo
 
 
 class JSONTestCase(TestCase):
@@ -94,7 +90,16 @@ class JSONTestCase(TestCase):
         return d
 
 
+class NoOffset(tzinfo):
+    def utcoffset(self, dt):
+        return None
+
+
 class RedBeatJSONEncoderTestCase(JSONTestCase):
+    def test_datetime_timezone_without_an_offset(self):
+        with self.assertRaisesRegex(ValueError, 'no UTC offset'):
+            self.dumps(datetime(2015, 12, 30, tzinfo=NoOffset()))
+
     def test_datetime_no_tz(self):
         dt = self.now()
         result = self.dumps(dt)
@@ -162,6 +167,17 @@ class RedBeatJSONEncoderTestCase(JSONTestCase):
         w = dateutil_rrule.weekday(5)
         result = self.dumps(w)
         self.assertEqual(json.loads(result), self.weekday())
+
+    def test_monthly_weekday_ordinals_survive_round_trip(self):
+        rule = rrule(
+            'MONTHLY',
+            dtstart=datetime(2025, 1, 1, tzinfo=timezone.utc),
+            byweekday=(dateutil_rrule.MO(2), dateutil_rrule.FR(-1)),
+            count=4,
+        )
+
+        restored = self.loads(self.dumps(rule))
+        self.assertEqual(list(restored.rrule), list(rule.rrule))
 
     def test_weekday_in_rrule(self):
         r = rrule(
