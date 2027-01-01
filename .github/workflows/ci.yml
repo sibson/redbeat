@@ -41,6 +41,40 @@ jobs:
       - name: Run unittests
         run: make unittests
 
+  compatibility:
+    name: Tests (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Celery 5.5, redis-py 4.5
+            packages: celery==5.5.* redis==4.5.*
+          - name: newest Celery and redis-py
+            packages: --upgrade celery redis fakeredis
+    env:
+      UV_PYTHON: '3.13'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Replace the locked versions
+        run: uv pip install ${{ matrix.packages }}
+
+      - name: Run unittests
+        run: make unittests
+        env:
+          UV_NO_SYNC: 1
+
   integration:
     name: Integration (real Redis, Sentinel and Redis Cluster)
     runs-on: ubuntu-latest
