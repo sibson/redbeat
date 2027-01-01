@@ -408,6 +408,9 @@ class RedBeatSchedulerEntry(ScheduleEntry):
             app=app_or_default(app),
             **clsargs,
         )
+        first_run_at_dtstart = getattr(self.schedule, 'first_run_at_dtstart', False)
+        if first_run_at_dtstart and not clsargs.get('last_run_at'):
+            self.last_run_at = None
         self.enabled = enabled
         ensure_conf(self.app)
 
@@ -481,12 +484,12 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         return cls.from_key(cls.generate_key(app, name), app=app)
 
     @property
-    def due_at(self):
-        # never run => due now
-        if self.last_run_at is None:
-            return self._default_now()
+    def _last_run_at_or_min(self):
+        return self.last_run_at or datetime(MINYEAR, 1, 2, tzinfo=self.schedule.tz)
 
-        delta = self.schedule.remaining_estimate(self.last_run_at)
+    @property
+    def due_at(self):
+        delta = self.schedule.remaining_estimate(self._last_run_at_or_min)
         # if no delta, means no more events after the last_run_at.
         if delta is None:
             return None
@@ -574,9 +577,7 @@ class RedBeatSchedulerEntry(ScheduleEntry):
         if not self.enabled:
             return False, 5.0  # 5 second delay for re-enable.
 
-        return self.schedule.is_due(
-            self.last_run_at or datetime(MINYEAR, 1, 2, tzinfo=self.schedule.tz)
-        )
+        return self.schedule.is_due(self._last_run_at_or_min)
 
 
 class RedBeatScheduler(Scheduler):

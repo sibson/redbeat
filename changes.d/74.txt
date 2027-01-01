@@ -1,0 +1,3 @@
+bugfix, an rrule entry without a `dtstart` runs at the rule's first
+occurrence; previously that occurrence was skipped and the first run came one
+interval late. `last_run_at` is `None` until the first run, fixes #74

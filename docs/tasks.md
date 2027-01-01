@@ -124,6 +124,12 @@ an interval schedule that moves the next run to one full interval from now.
 A new interval or crontab entry likewise first runs at its next occurrence,
 not immediately.
 
+An `rrule` created without a `dtstart` starts when it is created, so its entry
+runs as soon as Beat sees it unless a `by*` rule puts the first occurrence
+later. Saving a new one over an existing entry starts the rule again, and so
+does every Beat restart for a rule in `beat_schedule`. Set `dtstart` to keep the
+rule fixed.
+
 ## Resetting the last run time
 
 `reschedule()` sets `last_run_at` to the current time and updates the entry's

@@ -1,11 +1,17 @@
 import copy
 from datetime import datetime, timedelta
+from datetime import timezone as dt_timezone
 from unittest import TestCase
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from celery.utils.time import timezone
 
+from redbeat.schedulers import RedBeatSchedulerEntry
 from redbeat.schedules import rrule
+from tests.basecase import RedBeatCase
+
+CREATED_AT = datetime(2017, 12, 9, 21, 19, 58, tzinfo=dt_timezone.utc)
 
 
 @patch.object(rrule, 'now', datetime.utcnow)
@@ -79,6 +85,131 @@ class test_rrule_is_due(TestCase):
         is_due, next = r.is_due(datetime.utcnow() + timedelta(minutes=1))
         self.assertFalse(is_due)
         self.assertEqual(next, None)
+
+
+class test_rrule_entry_first_occurrence(RedBeatCase):
+    def test_due_at_dtstart_without_explicit_dtstart(self):
+        schedule = rrule('MINUTELY', interval=3, count=4, nowfun=lambda: CREATED_AT)
+        self.assertEqual(schedule.dtstart, CREATED_AT)
+
+        entry = self.create_entry(s=schedule)
+
+        self.assertIsNone(entry.last_run_at)
+        self.assertEqual(entry.due_at, CREATED_AT)
+        self.assertEqual(entry.is_due(), (True, 180))
+
+    def test_due_now_when_entry_is_created_after_dtstart(self):
+        now = [CREATED_AT]
+        schedule = rrule('MINUTELY', interval=3, count=4, nowfun=lambda: now[0])
+        now[0] = CREATED_AT + timedelta(seconds=5)
+
+        entry = self.create_entry(s=schedule)
+
+        self.assertEqual(entry.due_at, now[0])
+        self.assertTrue(entry.is_due()[0])
+
+    def test_due_at_future_dtstart(self):
+        dtstart = CREATED_AT + timedelta(hours=1)
+        schedule = rrule('HOURLY', dtstart=dtstart, nowfun=lambda: CREATED_AT)
+
+        entry = self.create_entry(s=schedule)
+
+        self.assertEqual(entry.due_at, dtstart)
+        self.assertFalse(entry.is_due()[0])
+
+    def test_next_occurrence_follows_first_run(self):
+        now = [CREATED_AT]
+        schedule = rrule('MINUTELY', interval=3, count=4, nowfun=lambda: now[0])
+        entry = self.create_entry(s=schedule).save()
+
+        now[0] = CREATED_AT + timedelta(seconds=1)
+        entry = entry.next()
+
+        self.assertEqual(entry.last_run_at, now[0])
+        self.assertEqual(entry.due_at, CREATED_AT + timedelta(minutes=3))
+
+    def test_not_run_survives_save_and_load(self):
+        schedule = rrule('MINUTELY', interval=3, count=4, nowfun=lambda: CREATED_AT)
+        self.create_entry(s=schedule).save()
+
+        loaded = RedBeatSchedulerEntry.from_name('test', app=self.app)
+
+        self.assertIsNone(loaded.last_run_at)
+        self.assertTrue(loaded.is_due()[0])
+
+    def test_explicit_last_run_at_is_kept(self):
+        schedule = rrule('MINUTELY', interval=3, count=4, nowfun=lambda: CREATED_AT)
+
+        entry = self.create_entry(s=schedule, last_run_at=CREATED_AT)
+
+        self.assertEqual(entry.last_run_at, CREATED_AT)
+        self.assertEqual(entry.due_at, CREATED_AT + timedelta(minutes=3))
+
+    def test_no_due_at_once_the_rrule_is_exhausted(self):
+        schedule = rrule('MINUTELY', count=1, nowfun=lambda: CREATED_AT)
+
+        entry = self.create_entry(s=schedule, last_run_at=CREATED_AT + timedelta(seconds=1))
+
+        self.assertIsNone(entry.due_at)
+
+    def test_never_run_rrule_without_occurrences_is_not_scheduled(self):
+        dtstart = CREATED_AT - timedelta(hours=2)
+        schedule = rrule(
+            'HOURLY', dtstart=dtstart, until=dtstart, byminute=30, nowfun=lambda: CREATED_AT
+        )
+
+        entry = self.create_entry(s=schedule)
+        entry.last_run_at = None
+
+        self.assertIsNone(entry.due_at)
+        self.assertEqual(entry.score, -1)
+        self.assertFalse(entry.is_due()[0])
+
+    def test_past_dtstart_waits_for_the_next_occurrence(self):
+        dtstart = CREATED_AT - timedelta(days=30, hours=6)
+        schedule = rrule('DAILY', dtstart=dtstart, nowfun=lambda: CREATED_AT)
+
+        entry = self.create_entry(s=schedule)
+
+        self.assertEqual(entry.due_at, CREATED_AT + timedelta(hours=18))
+        self.assertFalse(entry.is_due()[0])
+
+    def test_past_until_never_runs(self):
+        schedule = rrule(
+            'HOURLY',
+            dtstart=CREATED_AT - timedelta(hours=5),
+            until=CREATED_AT - timedelta(hours=1),
+            nowfun=lambda: CREATED_AT,
+        )
+
+        entry = self.create_entry(s=schedule)
+
+        self.assertEqual(entry.score, -1)
+        self.assertFalse(entry.is_due()[0])
+
+    def test_never_run_disabled_entry_is_due_at_dtstart(self):
+        dtstart = CREATED_AT + timedelta(hours=1)
+        schedule = rrule('HOURLY', dtstart=dtstart, nowfun=lambda: CREATED_AT)
+
+        entry = self.create_entry(s=schedule, enabled=False)
+        entry.last_run_at = None
+
+        self.assertEqual(entry.due_at, dtstart)
+
+    def test_never_run_due_at_when_the_clocks_go_back(self):
+        now = datetime(2027, 10, 30, 10, 0, tzinfo=ZoneInfo('Europe/Paris'))
+        dtstart = datetime(2027, 10, 31, 9, 0, tzinfo=dt_timezone.utc)
+        schedule = rrule('DAILY', dtstart=dtstart, nowfun=lambda: now)
+
+        entry = self.create_entry(s=schedule)
+        entry.last_run_at = None
+
+        self.assertEqual(entry.due_at, dtstart)
+
+    def test_entry_keeps_celery_default_for_other_schedules(self):
+        entry = self.create_entry()
+
+        self.assertIsNotNone(entry.last_run_at)
 
 
 class test_rrule_copy(TestCase):

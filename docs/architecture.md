@@ -86,6 +86,10 @@ score is its schedule's next occurrence after now; see [Updating tasks](tasks.md
 what that does to a save over an existing entry. Writing `meta` directly
 leaves the score stale ([Metadata](tasks.md#metadata)).
 
+An rrule built without a `dtstart` is the exception: it starts at its creation
+time, which is already past when the entry is built, so the entry keeps
+`last_run_at = None` until its first run.
+
 A disabled entry is never advanced: once its score passes, beat wakes every
 5 s to reload it. An exhausted schedule's `-1` score keeps it out of every
 tick.
