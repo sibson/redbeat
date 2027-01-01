@@ -1,0 +1,3 @@
+bugfix, a tick that takes longer than `redbeat_lock_timeout` no longer loses
+the lock to a standby and sends tasks twice; beat now renews the lock while it
+loads and sends due entries

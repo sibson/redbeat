@@ -6,6 +6,7 @@
 
 import json
 import ssl
+import time
 import warnings
 from datetime import MINYEAR, datetime, timezone
 from typing import Any, Literal
@@ -586,6 +587,7 @@ class RedBeatScheduler(Scheduler):
 
     lock = None
     exit_code = None
+    _lock_extended_at = float('-inf')
 
     #: The default lock timeout in seconds.
     lock_timeout = DEFAULT_MAX_INTERVAL * 5
@@ -686,6 +688,7 @@ class RedBeatScheduler(Scheduler):
         logger.debug('beat: Loading %d tasks', len(due_tasks) + len(maybe_due))
         d = {}
         for key in due_tasks + maybe_due:
+            self._renew_lock()
             try:
                 entry = self.Entry.from_key(key, app=self.app)
             except KeyError:
@@ -724,29 +727,43 @@ class RedBeatScheduler(Scheduler):
                     logger.debug('Scheduler: %s sent.', entry.task)
         return next_time_to_run
 
+    def _extend_lock(self):
+        logger.debug('beat: Extending lock...')
+        # before the call, so that a late reply counts against the timeout
+        started = time.monotonic()
+        try:
+            self.lock.extend(int(self.lock_timeout), replace_ttl=True)
+        except redis.exceptions.LockNotOwnedError:
+            logger.error(
+                'beat: Lost lock %s to another beat; exiting. Restart this beat to run '
+                'it as a standby',
+                self.lock_key,
+            )
+            self.exit_code = 1
+            raise SystemExit(self.exit_code)
+        self._lock_extended_at = started
+
+    def _renew_lock(self):
+        # self.lock is None when .schedule is read outside a locked beat
+        if self.lock and time.monotonic() - self._lock_extended_at > self.lock_timeout / 3:
+            self._extend_lock()
+
     def tick(self, min=min, **kwargs):
         if self.lock_key:
-            logger.debug('beat: Extending lock...')
-            try:
-                self.lock.extend(int(self.lock_timeout), replace_ttl=True)
-            except redis.exceptions.LockNotOwnedError:
-                logger.error(
-                    'beat: Lost lock %s to another beat; exiting. Restart this beat to run '
-                    'it as a standby',
-                    self.lock_key,
-                )
-                self.exit_code = 1
-                raise SystemExit(self.exit_code)
+            self._extend_lock()
 
         remaining_times = []
         try:
             for entry in self.schedule.values():
+                self._renew_lock()
                 next_time_to_run = self.maybe_due(entry, **self._maybe_due_kwargs)
                 if next_time_to_run:
                     remaining_times.append(next_time_to_run)
         except RuntimeError:
             logger.debug('beat: RuntimeError', exc_info=True)
 
+        # the lock also has to outlast the sleep
+        self._renew_lock()
         return min(remaining_times + [self.max_interval])
 
     def close(self):
