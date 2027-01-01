@@ -1,5 +1,6 @@
 breaking, a disabled entry no longer wakes beat every 5 seconds once it is
-saved, because `save()` gives it a score of `-1`. To enable such an entry, call
+saved, because `save()` gives it a score of `-1`. Beat saves `beat_schedule`
+entries itself at startup. To enable such an entry, call
 `save()`, or if you edit its hash in Redis, also run
 `zadd redbeat::schedule 0 redbeat:task-name`. Beat notices it within
 `beat_max_loop_interval`, not 5 seconds, fixes #394

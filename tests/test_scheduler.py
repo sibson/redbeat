@@ -1,3 +1,4 @@
+import json
 import ssl
 import unittest
 from copy import deepcopy
@@ -281,6 +282,19 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         with patch.object(self.s, 'send_task') as send_task:
             self.s.tick()
             self.assert_sent(send_task, entry)
+
+    def test_entry_disabled_in_the_hash_keeps_its_score(self):
+        redis = self.app.redbeat_redis
+        last_run_at = self.app.now() - timedelta(hours=1)
+        entry = self.create_entry(last_run_at=last_run_at).save()
+        definition = json.loads(redis.hget(entry.key, 'definition'))
+        redis.hset(entry.key, 'definition', json.dumps({**definition, 'enabled': False}))
+
+        with patch.object(self.s, 'send_task') as send_task:
+            self.s.tick()
+            self.assertFalse(send_task.called)
+
+        self.assertGreater(redis.zscore(self.app.redbeat_conf.schedule_key, entry.key), 0)
 
     def test_old_static_entries_are_removed(self):
         redis = self.app.redbeat_redis
