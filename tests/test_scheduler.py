@@ -1,3 +1,4 @@
+import json
 import ssl
 import unittest
 from copy import deepcopy
@@ -281,6 +282,20 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         self.assertNotIn('test', self.s.schedule)
         self.assertNotIn('test', redis.smembers(self.app.redbeat_conf.statics_key))
 
+    def test_removing_static_entries_takes_a_fixed_number_of_round_trips(self):
+        conf = ensure_conf(self.app)
+        conf.schedule = {name: {'task': 'test', 'schedule': 60} for name in 'abc'}
+        self.s.setup_schedule()
+        conf.schedule = {}
+        client = get_redis(self.app)
+
+        with patch.object(client, 'pipeline', wraps=client.pipeline) as pipeline:
+            self.s.setup_schedule()
+
+        # the other two are install_default_entries updating an empty schedule
+        self.assertLessEqual(pipeline.call_count, 3)
+        self.assertEqual(client.keys('*'), [])
+
     def test_lock_timeout(self):
         self.assertEqual(self.s.lock_timeout, self.s.max_interval * 5)
 
@@ -318,15 +333,33 @@ class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
         conf = ensure_conf(self.app)
         self.assertEqual(get_redis(self.app).zscore(conf.schedule_key, entry.key), entry.score)
 
-    def test_stored_meta_without_last_run_at_counts_as_a_new_entry(self):
+    def assert_counts_as_new(self, meta):
         entry = self.create_entry('a').save()
-        get_redis(self.app).hset(entry.key, 'meta', '{"total_run_count": 3}')
+        get_redis(self.app).hset(entry.key, 'meta', meta)
 
-        self.update(a=3600)
+        with self.assertLogs('celery.beat', level='WARNING'):
+            self.update(a=3600)
 
         conf = ensure_conf(self.app)
         score = get_redis(self.app).zscore(conf.schedule_key, entry.key)
         self.assertGreater(score, to_timestamp(self.app.now()) + 3000)
+
+    def test_stored_meta_without_last_run_at_counts_as_a_new_entry(self):
+        self.assert_counts_as_new('{"total_run_count": 3}')
+
+    def test_stored_last_run_at_in_an_unknown_timezone_counts_as_a_new_entry(self):
+        last_run_at = {
+            '__type__': 'datetime', 'year': 2026, 'month': 1, 'day': 1, 'timezone': 'Nowhere/Gone'
+        }  # fmt: skip
+        self.assert_counts_as_new(json.dumps({'last_run_at': last_run_at}))
+
+    def test_an_unreadable_stored_definition_is_overwritten(self):
+        entry = self.create_entry('a').save()
+        get_redis(self.app).hset(entry.key, 'definition', 'not json')
+
+        self.update(a=30)
+
+        self.assertEqual(self.load('a').task, 'tasks.new')
 
     def test_a_new_entry_that_cannot_be_built_is_logged_and_skipped(self):
         with self.assertLogs('celery.beat', level='ERROR'):

@@ -68,7 +68,9 @@ A bad hash another program wrote fails by exception type:
 - Any other exception (a definition field the constructor rejects, invalid
   JSON) propagates out of `tick()`, which catches only `RuntimeError`. Celery's
   `Service.start` catches only `SystemExit` and `KeyboardInterrupt`, so beat
-  exits, and exits again on every restart until the hash is fixed.
+  exits, and exits again on every restart until the hash is fixed. Startup
+  repairs the `definition` of a `beat_schedule` entry, because it overwrites
+  that field without reading it; bad JSON in its `meta` still stops beat.
 
 ## Due time and score
 

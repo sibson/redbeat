@@ -618,8 +618,10 @@ class RedBeatScheduler(Scheduler):
                 key = self.Entry.generate_key(self.app, name)
                 pipe.zrem(conf.schedule_key, key)
                 pipe.delete(key)
-                pipe.srem(conf.statics_key, name)
             pipe.execute()
+        if removed:
+            # last, so that a failed removal is tried again at the next start
+            client.srem(conf.statics_key, *removed)
 
         # setup static schedule entries
         self.install_default_entries(conf.schedule)
@@ -646,10 +648,16 @@ class RedBeatScheduler(Scheduler):
                         raise
                     logger.error(ADD_ENTRY_ERROR, name, exc, entry)
                     continue
-                meta = self.Entry.decode_meta(meta)
-                if definition and 'last_run_at' in meta:
+                if definition:
                     # update definition while preserving last_run_at
-                    entry.last_run_at = meta['last_run_at']
+                    try:
+                        entry.last_run_at = self.Entry.decode_meta(meta)['last_run_at']
+                    except KeyError as exc:
+                        logger.warning(
+                            'beat: Cannot read when %s last ran (missing %s), treating it as new',
+                            name,
+                            exc,
+                        )
                 entry._queue_save(pipe)
                 logger.debug("beat: Storing entry: %s", entry)
             pipe.execute()
