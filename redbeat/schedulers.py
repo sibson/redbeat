@@ -646,9 +646,10 @@ class RedBeatScheduler(Scheduler):
                         raise
                     logger.error(ADD_ENTRY_ERROR, name, exc, entry)
                     continue
-                if definition:
+                meta = self.Entry.decode_meta(meta)
+                if definition and 'last_run_at' in meta:
                     # update definition while preserving last_run_at
-                    entry.last_run_at = self.Entry.decode_meta(meta)['last_run_at']
+                    entry.last_run_at = meta['last_run_at']
                 entry._queue_save(pipe)
                 logger.debug("beat: Storing entry: %s", entry)
             pipe.execute()

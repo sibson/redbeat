@@ -17,6 +17,7 @@ from redis.exceptions import ConnectionError
 from redis.sentinel import SentinelManagedConnection, SentinelManagedSSLConnection
 
 from redbeat import RedBeatScheduler
+from redbeat.decoder import to_timestamp
 from redbeat.schedulers import (
     RedBeatConfig,
     RedBeatSchedulerEntry,
@@ -316,6 +317,16 @@ class TestRedBeatSchedulerUpdateFromDict(RedBeatSchedulerTestBase):
         self.assertEqual(entry.last_run_at, last_run_at)
         conf = ensure_conf(self.app)
         self.assertEqual(get_redis(self.app).zscore(conf.schedule_key, entry.key), entry.score)
+
+    def test_stored_meta_without_last_run_at_counts_as_a_new_entry(self):
+        entry = self.create_entry('a').save()
+        get_redis(self.app).hset(entry.key, 'meta', '{"total_run_count": 3}')
+
+        self.update(a=3600)
+
+        conf = ensure_conf(self.app)
+        score = get_redis(self.app).zscore(conf.schedule_key, entry.key)
+        self.assertGreater(score, to_timestamp(self.app.now()) + 3000)
 
     def test_a_new_entry_that_cannot_be_built_is_logged_and_skipped(self):
         with self.assertLogs('celery.beat', level='ERROR'):
