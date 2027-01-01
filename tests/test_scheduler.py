@@ -27,6 +27,7 @@ from redbeat.schedulers import (
     ensure_conf,
     get_redis,
 )
+from redbeat.schedules import rrule
 from tests.basecase import AppCase, RedBeatCase
 
 
@@ -298,14 +299,15 @@ class test_RedBeatScheduler_tick(RedBeatSchedulerTestBase):
         self.assertEqual(sleep, 1.0)
 
     def test_failed_reserve_of_the_last_run_is_retried(self):
-        entry = self.create_entry()
+        now = self.app.now()
+        once = rrule('HOURLY', dtstart=now - timedelta(hours=1), count=1)
+        self.create_entry(s=once, last_run_at=now - timedelta(hours=2)).save()
 
-        with patch.object(entry, 'is_due', return_value=schedstate(True, None)):
-            with patch.object(self.s, 'reserve', side_effect=ConnectionError('reset')):
-                with self.assertLogs('celery.beat', level='ERROR'):
-                    delay = self.s.maybe_due(entry)
+        with patch.object(self.s, 'reserve', side_effect=ConnectionError('reset')):
+            with self.assertLogs('celery.beat', level='ERROR'):
+                sleep = self.s.tick()
 
-        self.assertEqual(delay, RESERVE_RETRY_DELAY)
+        self.assertEqual(sleep, RESERVE_RETRY_DELAY)
 
     def test_run_is_skipped_when_only_the_reply_to_reserve_is_lost(self):
         self.save_overdue_hourly_entry()
