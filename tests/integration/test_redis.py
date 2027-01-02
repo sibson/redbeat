@@ -36,8 +36,8 @@ class RealRedisBehaviour:
         self.client = get_redis(self.app)
         self.client.flushall()
 
-    def locked_scheduler(self):
-        scheduler = RedBeatScheduler(app=self.app)
+    def locked_scheduler(self, app=None):
+        scheduler = RedBeatScheduler(app=app or self.app)
         acquire_distributed_beat_lock(Mock(scheduler=scheduler))
         return scheduler
 
@@ -82,11 +82,12 @@ class RealRedisBehaviour:
     def test_static_entries_are_installed_and_later_removed(self):
         static = {'static': {'task': 'tasks.static', 'schedule': 60}}
         with_static = self.make_app(beat_schedule=static)
-        RedBeatScheduler(app=with_static)
+        first = self.locked_scheduler(with_static)
         key = RedBeatSchedulerEntry.generate_key(with_static, 'static')
         self.assertTrue(self.client.exists(key))
 
-        RedBeatScheduler(app=self.make_app())
+        first.close()
+        self.locked_scheduler()
 
         self.assertFalse(self.client.exists(key))
         self.assertEqual(self.client.smembers(ensure_conf(self.app).statics_key), set())

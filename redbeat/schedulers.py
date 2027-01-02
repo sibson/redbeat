@@ -594,6 +594,10 @@ class RedBeatScheduler(Scheduler):
 
     def __init__(self, app, lock_key=None, lock_timeout=None, **kwargs):
         conf = ensure_conf(app)
+        # Construction must not install the static schedule: a standby is constructed
+        # too, and would overwrite the active beat's entries.
+        # Assigned, not setdefault: get_scheduler() always passes lazy=
+        kwargs['lazy'] = True
         super(RedBeatScheduler, self).__init__(app, **kwargs)
 
         self.lock_key = lock_key or conf.lock_key
@@ -783,10 +787,23 @@ class RedBeatScheduler(Scheduler):
         return {'producer': self.producer}
 
 
+def _install_static_schedule(sender):
+    try:
+        sender.scheduler.setup_schedule()
+    except Exception:
+        logger.error(
+            'beat: Could not install the static schedule; exiting. Fix the cause and '
+            'restart this beat',
+            exc_info=True,
+        )
+        sender.scheduler.exit_code = 1
+        sender.stop()
+
+
 @beat_init.connect
 def acquire_distributed_beat_lock(sender=None, **kwargs):
     """
-    Attempt to acquire lock on startup
+    Acquire the lock, if enabled, then install the static schedule
 
     Celery logs and swallows any Exception raised here, then starts ticking
     """
@@ -799,6 +816,7 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
         )
         return
     if not scheduler.lock_key:
+        _install_static_schedule(sender)
         return
 
     logger.debug('beat: Acquiring lock...')
@@ -822,3 +840,4 @@ def acquire_distributed_beat_lock(sender=None, **kwargs):
         return
     logger.info('beat: Acquired lock')
     scheduler.lock = lock
+    _install_static_schedule(sender)
