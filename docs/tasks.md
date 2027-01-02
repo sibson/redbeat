@@ -76,7 +76,8 @@ A single entry can be loaded by name:
 entry = RedBeatSchedulerEntry.from_name('task-name', app=app)
 ```
 
-`from_name()` raises `KeyError` if no such task is stored.
+`from_name()` raises `KeyError` if no such task is stored, and `ValueError` if
+its stored definition or metadata is invalid.
 
 !!! note
     `RedBeatScheduler.schedule` is **not** an accessor for the stored schedule. It
