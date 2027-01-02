@@ -1313,6 +1313,23 @@ class test_RedBeatScheduler_setup_schedule_deferred_until_lock(RedBeatCase):
         self.assertIsNone(loser.lock)
         self.assertEqual(redis.smembers(statics_key), {'task-old'})
 
+    def test_standby_installs_its_schedule_only_after_acquiring_the_lock(self):
+        redis = self.app.redbeat_redis
+        conf = ensure_conf(self.app)
+        redis.sadd(conf.statics_key, 'task-old')
+        conf.schedule = {'task-new': {'task': 'new', 'schedule': mocked_schedule(60)}}
+        standby = RedBeatScheduler(app=self.app, lazy=False)
+        while_waiting = []
+
+        def acquire():
+            while_waiting.append(redis.smembers(conf.statics_key))
+
+        with patch('redis.lock.Lock.acquire', side_effect=acquire):
+            acquire_distributed_beat_lock(Mock(scheduler=standby))
+
+        self.assertEqual(while_waiting, [{'task-old'}])
+        self.assertEqual(redis.smembers(conf.statics_key), {'task-new'})
+
     def test_service_defers_schedule_until_beat_init(self):
         # Service.start() resolves .scheduler before it sends beat_init
         conf = ensure_conf(self.app)

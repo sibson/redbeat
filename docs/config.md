@@ -285,7 +285,7 @@ beat: Failed to load redbeat:some-task, removing; its hash is gone, which
 usually means Redis evicted or expired it
 ```
 
-Entries defined in `beat_schedule` come back at the next beat restart;
+Entries defined in `beat_schedule` come back the next time a beat becomes active;
 entries created through the API are gone for good. So RedBeat's keys must
 never expire, and the Redis holding them must never evict them.
 
